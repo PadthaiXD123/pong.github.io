@@ -1,0 +1,2710 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Shiba Wallet - สแกนสลิป AI & คำนวณภาษี</title>
+    <meta name="description" content="แอปจดรายรับ-รายจ่าย สแกนสลิปโอนเงินและใบเสร็จลดหย่อนภาษีด้วย Gemini 2.5 Flash พร้อมระบบจัดเก็บข้อมูลถาวร IndexedDB (Offline-First)">
+
+    <!-- PWA & Mobile App Meta Tags -->
+    <meta name="theme-color" content="#F49342">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Shiba Wallet">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+
+    <!-- Google Fonts: Prompt -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'system-ui', '-apple-system', 'sans-serif']
+                    },
+                    colors: {
+                        shiba: {
+                            brown: '#3D2314',
+                            brownLight: '#8C6D58',
+                            orange: '#F49342',
+                            orangeLight: '#FFE4C7',
+                            orangeDark: '#C86A1B',
+                            cream: '#FFF9F2',
+                            sand: '#EADACA',
+                            mint: '#2EAD7B',
+                            mintLight: '#DFF6EC',
+                            coral: '#E85D5D',
+                            coralLight: '#FDE8E8'
+                        }
+                    },
+                    boxShadow: {
+                        card: '0 4px 14px -2px rgba(92, 58, 33, 0.07)',
+                        soft: '0 10px 26px -5px rgba(92, 58, 33, 0.13)',
+                        float: '0 8px 22px -4px rgba(244, 147, 66, 0.5)'
+                    }
+                }
+            }
+        };
+    </script>
+
+    <!-- Lucide Icons & Chart.js -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        html, body {
+            background-color: #FFF9F2;
+            color: #3D2314;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+        body {
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+        .safe-bottom-nav {
+            padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+        }
+        .btn-bounce {
+            transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.16s ease, box-shadow 0.16s ease;
+        }
+        .btn-bounce:active {
+            transform: scale(0.93);
+        }
+        @keyframes shibaFloat {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-5px); }
+        }
+        .shiba-float {
+            animation: shibaFloat 3.2s ease-in-out infinite;
+        }
+        @keyframes modalPop {
+            0% { opacity: 0; transform: translateY(14px) scale(0.97); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .modal-pop {
+            animation: modalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* ซ่อนลูกศรตัวเลขในช่อง input number เพื่อความสะอาดตาบนมือถือ */
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-shiba-cream text-shiba-brown font-sans antialiased selection:bg-shiba-orangeLight">
+
+    <!-- Input อัปโหลดรูปสลิปจากคลังภาพ (ซ่อนไว้ เรียกได้จากทุกหน้า) -->
+    <input type="file" id="slip-upload-input" accept="image/*" class="hidden" onchange="handleSlipUpload(event)">
+
+    <!-- Toast แจ้งเตือน -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[80] pointer-events-none flex flex-col items-center gap-2 w-full max-w-sm px-4"></div>
+
+    <!-- App Shell (Mobile-First Container) -->
+    <div class="max-w-md mx-auto min-h-screen flex flex-col pb-24 relative bg-shiba-cream">
+
+        <!-- ================= HEADER ================= -->
+        <header class="sticky top-0 z-20 bg-shiba-cream/90 backdrop-blur-md px-4 py-3 border-b border-shiba-sand/70 flex items-center justify-between">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <img src="./icons/icon-192.png" alt="Shiba Wallet" class="w-10 h-10 rounded-2xl shadow-card border border-shiba-sand object-cover flex-shrink-0" onerror="this.style.display='none'">
+                <div class="min-w-0">
+                    <h1 class="text-lg font-bold leading-tight text-shiba-brown truncate">Shiba Wallet</h1>
+                    <p id="sync-status" class="text-[11px] text-shiba-brownLight flex items-center gap-1 truncate">
+                        <span class="w-1.5 h-1.5 rounded-full bg-shiba-mint inline-block animate-pulse"></span>
+                        กำลังเชื่อมต่อฐานข้อมูล...
+                    </p>
+                </div>
+            </div>
+
+            <!-- ปุ่มตั้งค่า Gemini AI / ภาษี / เป้าหมาย / สำรองข้อมูล -->
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+                <button onclick="openApiKeyModal()" id="header-ai-btn" class="relative px-2.5 py-1.5 rounded-xl bg-white text-shiba-brown text-xs font-semibold flex items-center gap-1 shadow-card border border-shiba-sand/70 btn-bounce transition" title="ตั้งค่า Gemini API Key">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5 text-shiba-orange"></i>
+                    <span>AI</span>
+                    <span id="ai-key-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                </button>
+                <button onclick="switchTab('tax')" class="px-2.5 py-1.5 rounded-xl bg-shiba-orangeLight/70 text-shiba-orangeDark text-xs font-semibold flex items-center gap-1 shadow-card btn-bounce transition" title="คำนวณภาษีรายปี">
+                    <span>🧮</span>
+                    <span>ภาษี</span>
+                </button>
+                <button onclick="openGoalModal()" class="p-2 rounded-xl bg-white text-shiba-brown hover:bg-shiba-orangeLight/50 shadow-card btn-bounce transition" title="ตั้งเป้าหมายการออม">
+                    <i data-lucide="target" class="w-4 h-4 text-shiba-orange"></i>
+                </button>
+                <button onclick="openBackupModal()" class="p-2 rounded-xl bg-white text-shiba-brown hover:bg-shiba-orangeLight/50 shadow-card btn-bounce transition" title="สำรองข้อมูล & พื้นที่จัดเก็บ">
+                    <i data-lucide="database" class="w-4 h-4 text-shiba-brownLight"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- แบนเนอร์แนะนำติดตั้งแอป PWA (ซ่อนอัตโนมัติเมื่อเปิดในโหมดเต็มจอ Standalone) -->
+        <div id="pwa-install-banner" class="hidden mx-4 mt-3 bg-gradient-to-r from-shiba-brown to-[#5C3A21] text-white rounded-2xl p-3 shadow-card flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-xl flex-shrink-0">📲</span>
+                <div class="min-w-0">
+                    <p class="text-xs font-bold truncate">ติดตั้ง Shiba Wallet ลงจอมือถือ</p>
+                    <p class="text-[10px] text-shiba-sand truncate">เปิดเต็มจอไวเหมือนแอปจริง ใช้งานออฟไลน์ได้!</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-1 flex-shrink-0">
+                <button onclick="triggerPwaInstall()" class="px-2.5 py-1.5 rounded-xl bg-shiba-orange text-white text-[11px] font-bold btn-bounce">
+                    ติดตั้ง
+                </button>
+                <button onclick="dismissPwaBanner()" class="p-1 text-shiba-sand/80 hover:text-white" title="ปิด">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- ================= TAB 1: หน้าหลัก (HOME & WIDGETS) ================= -->
+        <main id="tab-home" class="flex-1 px-4 pt-4 space-y-5">
+
+            <!-- 1. Shiba Mascot & Speech Bubble Widget -->
+            <section class="bg-gradient-to-br from-shiba-orangeLight/70 via-white to-amber-50 rounded-3xl p-4 shadow-card border border-shiba-sand/80">
+                <div class="flex items-center gap-3.5">
+                    <div id="shiba-mascot-container" class="w-24 h-24 flex-shrink-0 shiba-float"></div>
+                    <div class="flex-1 bg-white/95 rounded-2xl p-3 shadow-sm border border-shiba-sand relative">
+                        <div class="w-3 h-3 bg-white border-l border-b border-shiba-sand rotate-45 absolute -left-1.5 top-6"></div>
+                        <div class="flex items-center justify-between mb-1 gap-1">
+                            <span id="shiba-mood-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-orange text-white">
+                                🐕 ผู้ช่วยชิบะ
+                            </span>
+                            <button onclick="openApiKeyModal()" id="home-ai-badge" class="text-[10px] font-semibold text-shiba-orangeDark hover:underline flex items-center gap-0.5">
+                                <span>ตั้งค่า AI</span>
+                            </button>
+                        </div>
+                        <p id="shiba-speech-text" class="text-xs font-medium text-shiba-brown leading-relaxed">
+                            โฮ่ง! วันนี้ใช้จ่ายอะไรไปบ้าง ถ่ายรูปสลิปให้น้องชิบะช่วยจดด้วย Gemini 2.5 Flash ได้เลยนะ!
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Main Balance Card (ยอดคงเหลือ รายรับ รายจ่าย & ปุ่มสแกนสลิปด่วน) -->
+            <section class="bg-shiba-brown text-white rounded-3xl p-5 shadow-soft relative overflow-hidden">
+                <div class="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-shiba-orange/15 pointer-events-none"></div>
+                <div class="flex items-center justify-between">
+                    <span class="text-xs text-shiba-sand flex items-center gap-1.5">
+                        <i data-lucide="wallet" class="w-4 h-4 text-shiba-orange"></i>
+                        ยอดเงินคงเหลือสุทธิ
+                    </span>
+                    <span id="tx-total-count-badge" class="text-[10px] bg-white/10 text-shiba-sand px-2.5 py-0.5 rounded-full">
+                        0 รายการ
+                    </span>
+                </div>
+
+                <div class="my-2.5 flex items-baseline gap-1.5">
+                    <span class="text-xl font-medium text-shiba-orange">฿</span>
+                    <h2 id="total-balance" class="text-3xl font-bold tracking-tight">0.00</h2>
+                </div>
+
+                <!-- รายรับ / รายจ่าย -->
+                <div class="grid grid-cols-2 gap-2.5 pt-3 mt-2 border-t border-white/15">
+                    <div class="bg-white/10 rounded-2xl p-2.5 flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-shiba-mint/25 text-shiba-mint flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-[10px] text-shiba-sand">รายรับรวม</p>
+                            <p id="total-income" class="text-xs font-bold text-shiba-mint truncate">+฿0.00</p>
+                        </div>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl p-2.5 flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-shiba-coral/25 text-red-300 flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-[10px] text-shiba-sand">รายจ่ายรวม</p>
+                            <p id="total-expense" class="text-xs font-bold text-red-300 truncate">-฿0.00</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ปุ่มลัด สแกนสลิป AI / จดเอง -->
+                <div class="grid grid-cols-2 gap-2.5 mt-3.5">
+                    <label for="slip-upload-input" class="cursor-pointer bg-gradient-to-r from-shiba-orange to-amber-500 text-white rounded-2xl py-2.5 px-3 flex items-center justify-center gap-1.5 text-xs font-bold shadow-sm btn-bounce">
+                        <i data-lucide="scan-line" class="w-4 h-4"></i>
+                        <span>สแกนสลิป AI</span>
+                    </label>
+                    <button onclick="openEntryModal()" class="bg-white/15 hover:bg-white/20 text-white rounded-2xl py-2.5 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold btn-bounce">
+                        <i data-lucide="plus" class="w-4 h-4 text-shiba-orange"></i>
+                        <span>จดรายการเอง</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- 3. Savings Goal Progress Widget (เป้าหมายการออม) -->
+            <section onclick="openGoalModal()" class="cursor-pointer bg-white rounded-3xl p-4 shadow-card border border-shiba-sand btn-bounce transition">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-lg">🦴</span>
+                        <div>
+                            <h3 class="text-xs font-bold text-shiba-brown">เป้าหมายการออมของชิบะ</h3>
+                            <p id="goal-subtitle" class="text-[11px] text-shiba-brownLight">สะสม ฿0 / ฿10,000</p>
+                        </div>
+                    </div>
+                    <span id="goal-percent-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-shiba-orangeLight text-shiba-orangeDark">
+                        0%
+                    </span>
+                </div>
+                <div class="w-full h-2.5 bg-shiba-cream rounded-full overflow-hidden border border-shiba-sand/60">
+                    <div id="goal-progress-bar" class="h-full bg-gradient-to-r from-shiba-orange to-shiba-mint rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+            </section>
+
+            <!-- 4. Expense Breakdown Chart Widget (พับเก็บได้) -->
+            <section class="bg-white rounded-3xl p-4 shadow-card border border-shiba-sand">
+                <div class="flex items-center justify-between cursor-pointer" onclick="toggleChartWidget()">
+                    <h3 class="text-sm font-bold text-shiba-brown flex items-center gap-2">
+                        <span>🍩</span> สัดส่วนรายจ่ายตามหมวดหมู่
+                    </h3>
+                    <button id="chart-toggle-btn" class="text-xs text-shiba-brownLight flex items-center gap-1 bg-shiba-cream px-2.5 py-1 rounded-full">
+                        <span>ซ่อนกราฟ</span>
+                        <i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+
+                <div id="chart-widget-body" class="mt-3 pt-2 border-t border-shiba-cream">
+                    <div id="chart-container" class="relative h-48 flex items-center justify-center">
+                        <canvas id="expenseChart"></canvas>
+                        <div id="empty-chart-msg" class="hidden text-center py-6">
+                            <p class="text-2xl mb-1">🦴</p>
+                            <p class="text-xs text-shiba-brownLight">ยังไม่มีข้อมูลรายจ่ายเลยโฮ่ง!</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. Mini Tax Summary Teaser Card (ลิงก์ไปหน้าคำนวณภาษี) -->
+            <section onclick="switchTab('tax')" class="cursor-pointer bg-gradient-to-r from-amber-50 to-orange-50 rounded-3xl p-4 shadow-card border border-shiba-orange/30 flex items-center justify-between btn-bounce transition">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-2xl">
+                        🤓
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <h4 class="text-sm font-bold text-shiba-brown">สรุปภาษีรายปี (ภ.ง.ด. 90/91)</h4>
+                            <span id="home-tax-bracket-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-orange text-white">ฐาน 0%</span>
+                        </div>
+                        <p id="home-tax-summary-text" class="text-xs text-shiba-brownLight mt-0.5">
+                            ประมาณการภาษีที่ต้องจ่าย: <span class="font-bold text-shiba-brown">฿0</span>
+                        </p>
+                    </div>
+                </div>
+                <i data-lucide="chevron-right" class="w-5 h-5 text-shiba-orange"></i>
+            </section>
+
+            <!-- 6. Recent Transactions Preview (แสดง 4 รายการล่าสุดในหน้าหลัก) -->
+            <section class="space-y-3 pb-6">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-base font-bold text-shiba-brown flex items-center gap-1.5">
+                        <span>🐾</span> รายการล่าสุด
+                    </h3>
+                    <button onclick="switchTab('transactions')" class="text-xs font-semibold text-shiba-orange hover:underline">
+                        ดูทั้งหมด →
+                    </button>
+                </div>
+                <div id="home-recent-list" class="space-y-2.5"></div>
+            </section>
+
+        </main>
+
+        <!-- ================= TAB 2: รายการ/สแกน (TRANSACTIONS & SLIP OCR) ================= -->
+        <main id="tab-transactions" class="hidden flex-1 px-4 pt-4 space-y-4">
+            
+            <!-- แถบสแกนสลิปด่วน & สถานะ Gemini 2.5 Flash -->
+            <section class="bg-white rounded-3xl p-4 shadow-card border border-shiba-sand space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-shiba-brown flex items-center gap-1.5">
+                        <span>🧾</span> จัดการรายการ & สลิปลดหย่อนภาษี
+                    </h3>
+                    <span id="deductible-count-badge" class="text-[10px] font-semibold bg-shiba-mintLight text-shiba-mint px-2 py-0.5 rounded-full">
+                        ลดหย่อนได้ 0 รายการ
+                    </span>
+                </div>
+
+                <!-- แถบสถานะ Gemini API Key -->
+                <div onclick="openApiKeyModal()" class="cursor-pointer bg-shiba-cream/80 hover:bg-shiba-orangeLight/40 border border-shiba-sand rounded-2xl px-3 py-2 flex items-center justify-between transition">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-shiba-orange flex-shrink-0"></i>
+                        <span id="tx-ai-status-text" class="text-[11px] font-medium text-shiba-brown truncate">
+                            ยังไม่ได้ใส่ Gemini API Key สำหรับสแกนสลิป
+                        </span>
+                    </div>
+                    <span class="text-[10px] font-bold text-shiba-orangeDark flex-shrink-0 ml-2">ตั้งค่า →</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <label for="slip-upload-input" class="cursor-pointer bg-shiba-orange text-white rounded-2xl py-2.5 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold shadow-sm btn-bounce">
+                        <i data-lucide="scan-line" class="w-4 h-4"></i>
+                        <span>อัปโหลดรูปสลิป</span>
+                    </label>
+                    <button onclick="openEntryModal()" class="bg-shiba-cream text-shiba-brown border border-shiba-sand rounded-2xl py-2.5 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold btn-bounce">
+                        <i data-lucide="plus" class="w-4 h-4 text-shiba-orange"></i>
+                        <span>เพิ่มรายการเอง</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Filter Tabs -->
+            <section class="space-y-3 pb-6">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 class="text-sm font-bold text-shiba-brown">ประวัติทั้งหมด</h3>
+                    <div class="flex bg-shiba-sand/50 p-1 rounded-xl text-[11px] font-medium">
+                        <button onclick="setFilter('all')" id="filter-all" class="px-2.5 py-1 rounded-lg bg-white text-shiba-brown shadow-sm transition">ทั้งหมด</button>
+                        <button onclick="setFilter('income')" id="filter-income" class="px-2.5 py-1 rounded-lg text-shiba-brownLight hover:text-shiba-brown transition">รายรับ</button>
+                        <button onclick="setFilter('expense')" id="filter-expense" class="px-2.5 py-1 rounded-lg text-shiba-brownLight hover:text-shiba-brown transition">รายจ่าย</button>
+                        <button onclick="setFilter('tax')" id="filter-tax" class="px-2.5 py-1 rounded-lg text-shiba-brownLight hover:text-shiba-brown transition">ลดหย่อนภาษี</button>
+                    </div>
+                </div>
+
+                <div id="transaction-list" class="space-y-2.5"></div>
+            </section>
+        </main>
+
+        <!-- ================= TAB 3: คำนวณภาษี (THAI PROGRESSIVE TAX CALCULATOR) ================= -->
+        <main id="tab-tax" class="hidden flex-1 px-4 pt-4 space-y-4 pb-8">
+
+            <!-- 1. Shiba Tax Advisor Widget -->
+            <section class="bg-gradient-to-br from-amber-100/80 via-white to-orange-100/60 rounded-3xl p-4 shadow-soft border border-shiba-orange/30">
+                <div class="flex items-center gap-3.5">
+                    <div id="shiba-tax-mascot" class="w-24 h-24 flex-shrink-0 shiba-float"></div>
+                    <div class="flex-1 bg-white/95 rounded-2xl p-3 shadow-sm border border-shiba-sand relative">
+                        <div class="w-3 h-3 bg-white border-l border-b border-shiba-sand rotate-45 absolute -left-1.5 top-6"></div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-brown text-white">
+                                🎓 ที่ปรึกษาภาษีชิบะ
+                            </span>
+                            <span id="tax-effective-rate" class="text-[10px] font-semibold text-shiba-orangeDark">
+                                อัตราภาษีแท้จริง 0%
+                            </span>
+                        </div>
+                        <p id="shiba-tax-advice" class="text-xs font-medium text-shiba-brown leading-relaxed">
+                            ใส่รายได้และค่าลดหย่อนด้านล่าง น้องชิบะจะคำนวณภาษีขั้นบันไดให้เป๊ะๆ เลยโฮ่ง!
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. การ์ดสรุปผลภาษีสุทธิ (Net Tax Payable / Refund) -->
+            <section class="bg-shiba-brown text-white rounded-3xl p-5 shadow-soft relative overflow-hidden">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs text-shiba-sand flex items-center gap-1.5">
+                        <i data-lucide="landmark" class="w-4 h-4 text-shiba-orange"></i>
+                        สรุปภาษีเงินได้บุคคลธรรมดาทั้งปี
+                    </span>
+                    <span id="tax-current-tier-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-shiba-orange text-white">
+                        ยกเว้นภาษี (0%)
+                    </span>
+                </div>
+
+                <!-- ยอดภาษีสุทธิ (จ่ายเพิ่ม หรือ ได้เงินคืน) -->
+                <div class="my-2">
+                    <p id="net-tax-label" class="text-xs text-shiba-orangeLight">ภาษีสุทธิที่ต้องชำระเพิ่ม</p>
+                    <div class="flex items-baseline gap-1.5">
+                        <span class="text-xl font-medium text-shiba-orange">฿</span>
+                        <h2 id="net-tax-amount" class="text-3xl font-bold tracking-tight">0.00</h2>
+                    </div>
+                </div>
+
+                <!-- รายละเอียดการคำนวณย่อ -->
+                <div class="grid grid-cols-3 gap-2 pt-3 mt-3 border-t border-white/15 text-center">
+                    <div class="bg-white/10 rounded-2xl p-2">
+                        <p class="text-[10px] text-shiba-sand">เงินได้สุทธิ</p>
+                        <p id="summary-net-income" class="text-xs font-bold text-white mt-0.5">฿0</p>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl p-2">
+                        <p class="text-[10px] text-shiba-sand">ภาษีคำนวณได้</p>
+                        <p id="summary-gross-tax" class="text-xs font-bold text-amber-300 mt-0.5">฿0</p>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl p-2">
+                        <p class="text-[10px] text-shiba-sand">หัก ณ ที่จ่ายแล้ว</p>
+                        <p id="summary-withholding" class="text-xs font-bold text-shiba-mint mt-0.5">฿0</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. ส่วนที่ 1: รายได้ทั้งปี & ค่าใช้จ่าย & ภาษีหัก ณ ที่จ่าย -->
+            <section class="bg-white rounded-3xl p-4 shadow-card border border-shiba-sand space-y-3.5">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-shiba-brown flex items-center gap-1.5">
+                        <span>💼</span> 1. รายได้ทั้งปี (มาตรา 40(1)-(2))
+                    </h3>
+                    <!-- Toggle แหล่งรายได้ -->
+                    <div class="flex bg-shiba-cream p-0.5 rounded-xl text-[10px] font-semibold border border-shiba-sand">
+                        <button type="button" id="income-mode-auto" onclick="setTaxIncomeMode('auto')" class="px-2 py-1 rounded-lg bg-shiba-orange text-white transition">ดึงจากแอป</button>
+                        <button type="button" id="income-mode-manual" onclick="setTaxIncomeMode('manual')" class="px-2 py-1 rounded-lg text-shiba-brownLight transition">กรอกเอง</button>
+                    </div>
+                </div>
+
+                <!-- แสดงยอดรายรับจากแอป หรือ ช่องกรอกรายรับทั้งปี -->
+                <div id="tax-auto-income-box" class="bg-shiba-cream/70 rounded-2xl p-3 border border-shiba-sand flex items-center justify-between">
+                    <div>
+                        <p class="text-xs text-shiba-brownLight">รายรับรวมที่บันทึกในแอป (เฉพาะที่ต้องเสียภาษี)</p>
+                        <p id="tax-synced-income-val" class="text-base font-bold text-shiba-brown mt-0.5">฿0.00</p>
+                    </div>
+                    <span class="text-[10px] bg-white px-2 py-1 rounded-lg text-shiba-orangeDark border border-shiba-sand">ซิงค์อัตโนมัติ</span>
+                </div>
+
+                <div id="tax-manual-income-box" class="hidden">
+                    <label class="block text-xs text-shiba-brownLight mb-1">เงินเดือน + โบนัส + รายได้รวมทั้งปี (บาท)</label>
+                    <input type="number" id="tax-manual-income-input" min="0" step="1000" placeholder="เช่น 600000" oninput="onTaxInputChange()"
+                        class="w-full px-3.5 py-2 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-sm font-bold text-shiba-brown focus:outline-none focus:border-shiba-orange">
+                </div>
+
+                <!-- หักค่าใช้จ่ายเหมา 50% (สูงสุด 100,000 บาท) -->
+                <div class="flex items-center justify-between text-xs bg-shiba-cream/40 px-3 py-2 rounded-xl border border-shiba-sand/60">
+                    <span class="text-shiba-brownLight">หักค่าใช้จ่าย (50% ไม่เกิน 100,000 บ.)</span>
+                    <span id="tax-expense-deduction-val" class="font-bold text-shiba-mint">-฿0</span>
+                </div>
+
+                <!-- ภาษีหัก ณ ที่จ่ายที่ถูกหักไปแล้วทั้งปี -->
+                <div>
+                    <label class="block text-xs font-medium text-shiba-brownLight mb-1">ภาษีหัก ณ ที่จ่าย (ที่บริษัทหักไว้แล้วทั้งปี)</label>
+                    <div class="relative">
+                        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-shiba-mint">฿</span>
+                        <input type="number" id="tax-withholding-input" min="0" step="100" placeholder="0" oninput="onTaxInputChange()"
+                            class="w-full pl-7 pr-3 py-2 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-sm font-semibold text-shiba-brown focus:outline-none focus:border-shiba-orange">
+                    </div>
+                </div>
+            </section>
+
+            <!-- 4. ส่วนที่ 2: ค่าลดหย่อนภาษี (Tax Deductions) -->
+            <section class="bg-white rounded-3xl p-4 shadow-card border border-shiba-sand space-y-3.5">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-shiba-brown flex items-center gap-1.5">
+                        <span>🛡️</span> 2. ค่าลดหย่อนภาษีของคุณ
+                    </h3>
+                    <span id="total-deductions-badge" class="text-xs font-bold text-shiba-mint bg-shiba-mintLight px-2.5 py-0.5 rounded-full">
+                        รวม ฿60,000
+                    </span>
+                </div>
+
+                <!-- กลุ่ม A: ส่วนตัวและครอบครัว -->
+                <div class="space-y-2.5 pt-1">
+                    <p class="text-[11px] font-bold text-shiba-orangeDark uppercase tracking-wider">ครอบครัวและพื้นฐาน</p>
+                    
+                    <!-- ลดหย่อนส่วนตัว 60,000 -->
+                    <div class="flex items-center justify-between bg-shiba-cream/50 px-3 py-2 rounded-xl border border-shiba-sand/60">
+                        <span class="text-xs font-medium text-shiba-brown">ค่าลดหย่อนส่วนตัว (ทุกคนได้อัตโนมัติ)</span>
+                        <span class="text-xs font-bold text-shiba-brown">฿60,000</span>
+                    </div>
+
+                    <!-- ประกันสังคม -->
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">ประกันสังคม (สูงสุด 9,000)</label>
+                            <input type="number" id="ded-ssf-social" min="0" max="9000" step="100" value="9000" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">ลดหย่อนบิดามารดา (คนละ 30,000)</label>
+                            <select id="ded-parents" onchange="onTaxInputChange()" class="w-full px-2.5 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                                <option value="0">ไม่มี (฿0)</option>
+                                <option value="30000">1 ท่าน (฿30,000)</option>
+                                <option value="60000">2 ท่าน (฿60,000)</option>
+                                <option value="90000">3 ท่าน รวมคู่สมรส (฿90,000)</option>
+                                <option value="120000">4 ท่าน รวมคู่สมรส (฿120,000)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- บุตร & ดอกเบี้ยบ้าน -->
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">ลดหย่อนบุตร (คนละ 30,000)</label>
+                            <select id="ded-children" onchange="onTaxInputChange()" class="w-full px-2.5 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                                <option value="0">ไม่มีบุตร (฿0)</option>
+                                <option value="30000">1 คน (฿30,000)</option>
+                                <option value="60000">2 คน (฿60,000)</option>
+                                <option value="90000">3 คน (฿90,000)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">ดอกเบี้ยบ้าน (สูงสุด 100,000)</label>
+                            <input type="number" id="ded-home-loan" min="0" max="100000" step="1000" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- กลุ่ม B: ประกันและกองทุนลดหย่อน -->
+                <div class="space-y-2.5 pt-2 border-t border-shiba-cream">
+                    <p class="text-[11px] font-bold text-shiba-orangeDark uppercase tracking-wider">ประกันชีวิต & กองทุนรวม</p>
+                    
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">ประกันชีวิต+สุขภาพ (รวมไม่เกิน 1 แสน)</label>
+                            <input type="number" id="ded-insurance" min="0" max="100000" step="1000" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">กองทุน ThaiESG (สูงสุด 300,000)</label>
+                            <input type="number" id="ded-thaiesg" min="0" max="300000" step="1000" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">PVD / กบข. / RMF (ไม่เกิน 5 แสน)</label>
+                            <input type="number" id="ded-rmf-pvd" min="0" max="500000" step="1000" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">Easy E-Receipt / ช้อปดีมีคืน</label>
+                            <input type="number" id="ded-easy-ereceipt" min="0" max="50000" step="500" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- กลุ่ม C: เงินบริจาค & สลิปลดหย่อนที่สแกนไว้ในแอป -->
+                <div class="space-y-2.5 pt-2 border-t border-shiba-cream">
+                    <p class="text-[11px] font-bold text-shiba-orangeDark uppercase tracking-wider">เงินบริจาค & สลิปที่บันทึกในแอป</p>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">บริจาคทั่วไป (ลดหย่อน 1 เท่า)</label>
+                            <input type="number" id="ded-donate-1x" min="0" step="500" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-shiba-brownLight mb-1">บริจาค รพ./การศึกษา (2 เท่า)</label>
+                            <input type="number" id="ded-donate-2x" min="0" step="500" placeholder="0" oninput="onTaxInputChange()"
+                                class="w-full px-3 py-1.5 bg-shiba-cream/60 border border-shiba-sand rounded-xl text-xs font-semibold text-shiba-brown">
+                        </div>
+                    </div>
+
+                    <!-- ยอดลดหย่อนอัตโนมัติจากสลิปที่ติ๊กไว้ -->
+                    <div class="flex items-center justify-between bg-shiba-mintLight/50 px-3 py-2 rounded-xl border border-shiba-mint/30">
+                        <span class="text-xs text-shiba-brown flex items-center gap-1">
+                            <span>🧾</span> ยอดจากสลิปลดหย่อนที่สแกนไว้ในแอป
+                        </span>
+                        <span id="ded-from-slips-val" class="text-xs font-bold text-shiba-mint">+฿0</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. ตารางขั้นบันไดภาษี 0% - 35% (Progressive Tax Brackets Table) -->
+            <section class="bg-white rounded-3xl p-4 shadow-card border border-shiba-sand space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-shiba-brown flex items-center gap-1.5">
+                        <span>📊</span> 3. ตารางคำนวณภาษีขั้นบันได
+                    </h3>
+                    <span class="text-[10px] text-shiba-brownLight">เกณฑ์กรมสรรพากร</span>
+                </div>
+
+                <div id="tax-brackets-container" class="space-y-2">
+                    <!-- ขั้นบันไดภาษี 8 ขั้นจะถูก Render ผ่าน JS -->
+                </div>
+            </section>
+
+        </main>
+
+        <!-- Bottom Floating Navigation Bar (3 แท็บ + ปุ่มสแกนสลิปด่วน) -->
+        <div class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 pointer-events-none px-3 safe-bottom-nav">
+            <div class="bg-white/95 backdrop-blur-md border border-shiba-sand rounded-full px-4 py-2 shadow-soft flex items-center justify-around pointer-events-auto">
+                <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center text-shiba-orange transition px-2">
+                    <i data-lucide="home" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-semibold mt-0.5">หน้าหลัก</span>
+                </button>
+
+                <button onclick="switchTab('transactions')" id="nav-transactions" class="flex flex-col items-center text-shiba-brownLight hover:text-shiba-brown transition px-2">
+                    <i data-lucide="receipt" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-medium mt-0.5">รายการ</span>
+                </button>
+
+                <!-- ปุ่มกลางเด่นๆ สำหรับถ่ายรูปสแกนสลิป -->
+                <label for="camera-direct-input" class="cursor-pointer -mt-8 w-14 h-14 rounded-full bg-gradient-to-tr from-shiba-orange to-amber-400 text-white shadow-float flex flex-col items-center justify-center border-4 border-shiba-cream btn-bounce transition" title="ถ่ายรูปสลิปทันที">
+                    <i data-lucide="camera" class="w-6 h-6"></i>
+                </label>
+                <input type="file" id="camera-direct-input" accept="image/*" capture="environment" class="hidden" onchange="handleSlipUpload(event)">
+
+                <button onclick="switchTab('tax')" id="nav-tax" class="flex flex-col items-center text-shiba-brownLight hover:text-shiba-brown transition px-2">
+                    <i data-lucide="calculator" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-medium mt-0.5">คำนวณภาษี</span>
+                </button>
+
+                <button onclick="openEntryModal()" class="flex flex-col items-center text-shiba-brownLight hover:text-shiba-brown transition px-2">
+                    <i data-lucide="plus-circle" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-medium mt-0.5">จดเอง</span>
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ================= MODALS ================= -->
+
+    <!-- 1. Modal เพิ่ม/แก้ไขรายการ & สแกนสลิป AI -->
+    <div id="entry-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-soft max-h-[92vh] overflow-y-auto modal-pop">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-bold text-shiba-brown flex items-center gap-1.5">
+                    <span>🐾</span> บันทึกรายการ & สแกนสลิป AI
+                </h3>
+                <button type="button" onclick="closeEntryModal()" class="p-1.5 rounded-full bg-shiba-cream text-shiba-brownLight hover:text-shiba-brown">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- โซนอัปโหลดสลิป / พรีวิวรูปสลิป / กำลังสแกนด้วย Gemini 2.5 Flash -->
+            <div class="mb-4">
+                <label id="upload-in-modal-btn" for="slip-upload-input" class="cursor-pointer border-2 border-dashed border-shiba-orange/50 bg-shiba-cream/60 hover:bg-shiba-orangeLight/30 rounded-2xl p-3 flex items-center justify-center gap-2 text-xs font-semibold text-shiba-orangeDark transition">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-shiba-orange"></i>
+                    <span>อัปโหลดสลิปให้ Gemini 2.5 Flash อ่านอัตโนมัติ</span>
+                </label>
+
+                <!-- กล่องสถานะ AI กำลังสแกน -->
+                <div id="ai-scanning-box" class="hidden bg-gradient-to-r from-amber-50 to-orange-50 border border-shiba-orange/40 rounded-2xl p-3 mt-2 flex items-center gap-3">
+                    <div id="scanning-shiba-icon" class="w-12 h-12 flex-shrink-0 shiba-float"></div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-bold text-shiba-brown flex items-center gap-1.5">
+                            <span class="inline-block w-2 h-2 rounded-full bg-shiba-orange animate-ping"></span>
+                            กำลังอ่านสลิปด้วย Gemini 2.5 Flash...
+                        </p>
+                        <p class="text-[11px] text-shiba-brownLight mt-0.5">น้องชิบะกำลังดึงยอดเงิน วันที่ พ.ศ. และสิทธิ์ลดหย่อนภาษีโฮ่ง!</p>
+                    </div>
+                </div>
+
+                <!-- พรีวิวรูปสลิปที่แนบแล้ว -->
+                <div id="slip-preview-container" class="hidden mt-2 relative bg-shiba-cream rounded-2xl p-2.5 border border-shiba-sand">
+                    <div class="flex items-center gap-3">
+                        <img id="slip-preview-img" src="" alt="Slip preview" class="w-14 h-14 object-cover rounded-xl border border-shiba-sand cursor-pointer" onclick="openCurrentPreviewFull()">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs font-bold text-shiba-brown truncate">แนบรูปสลิปเรียบร้อยแล้ว</p>
+                            <p id="ai-scan-result-note" class="text-[11px] text-shiba-mint font-medium line-clamp-2">บันทึกรูปลง IndexedDB ถาวรในเครื่อง</p>
+                            <div class="flex items-center gap-2 mt-1">
+                                <button type="button" onclick="rescanCurrentSlip()" class="text-[10px] font-bold text-shiba-orangeDark hover:underline flex items-center gap-0.5">
+                                    <span>✨ สแกนซ้ำด้วย AI</span>
+                                </button>
+                                <span class="text-shiba-sand">•</span>
+                                <button type="button" onclick="removeCurrentSlip()" class="text-[10px] font-semibold text-shiba-coral hover:underline">
+                                    ลบรูปออก
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <form id="transaction-form" onsubmit="saveTransaction(event)" class="space-y-3.5">
+                <!-- เลือกประเภท รายจ่าย / รายรับ -->
+                <div class="grid grid-cols-2 gap-2 bg-shiba-cream p-1 rounded-2xl border border-shiba-sand">
+                    <label class="cursor-pointer">
+                        <input type="radio" name="tx-type" value="expense" checked onchange="updateCategoryOptions()" class="sr-only peer">
+                        <div class="py-2 rounded-xl text-center text-xs font-bold text-shiba-brownLight peer-checked:bg-shiba-coral peer-checked:text-white peer-checked:shadow-sm transition">
+                            💸 รายจ่าย
+                        </div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="tx-type" value="income" onchange="updateCategoryOptions()" class="sr-only peer">
+                        <div class="py-2 rounded-xl text-center text-xs font-bold text-shiba-brownLight peer-checked:bg-shiba-mint peer-checked:text-white peer-checked:shadow-sm transition">
+                            💰 รายรับ
+                        </div>
+                    </label>
+                </div>
+
+                <!-- จำนวนเงิน -->
+                <div>
+                    <label class="block text-xs font-medium text-shiba-brownLight mb-1">จำนวนเงิน (บาท) *</label>
+                    <div class="relative">
+                        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-shiba-orange">฿</span>
+                        <input type="number" id="tx-amount" step="0.01" min="0.01" required placeholder="0.00"
+                            class="w-full pl-8 pr-4 py-2.5 bg-shiba-cream/60 border border-shiba-sand rounded-2xl text-lg font-bold text-shiba-brown focus:outline-none focus:border-shiba-orange focus:bg-white transition">
+                    </div>
+                </div>
+
+                <!-- หมวดหมู่ -->
+                <div>
+                    <label class="block text-xs font-medium text-shiba-brownLight mb-1">หมวดหมู่ *</label>
+                    <select id="tx-category" required
+                        class="w-full px-3.5 py-2.5 bg-shiba-cream/60 border border-shiba-sand rounded-2xl text-sm font-medium text-shiba-brown focus:outline-none focus:border-shiba-orange focus:bg-white transition">
+                    </select>
+                </div>
+
+                <!-- ชื่อรายการ / ร้านค้า -->
+                <div>
+                    <label class="block text-xs font-medium text-shiba-brownLight mb-1">รายละเอียด / ชื่อร้านค้า / ผู้รับโอน *</label>
+                    <input type="text" id="tx-title" required placeholder="เช่น ข้าวมันไก่, ค่าไฟ, เงินเดือน"
+                        class="w-full px-3.5 py-2.5 bg-shiba-cream/60 border border-shiba-sand rounded-2xl text-sm text-shiba-brown focus:outline-none focus:border-shiba-orange focus:bg-white transition">
+                </div>
+
+                <!-- วันที่ -->
+                <div>
+                    <label class="block text-xs font-medium text-shiba-brownLight mb-1">วันที่ทำรายการ *</label>
+                    <input type="date" id="tx-date" required
+                        class="w-full px-3.5 py-2.5 bg-shiba-cream/60 border border-shiba-sand rounded-2xl text-sm text-shiba-brown focus:outline-none focus:border-shiba-orange focus:bg-white transition">
+                </div>
+
+                <!-- ตัวเลือกเกี่ยวกับภาษี (AI ติ๊กให้อัตโนมัติ หรือผู้ใช้เลือกเอง) -->
+                <div class="bg-amber-50/80 border border-shiba-orange/30 rounded-2xl p-3 flex items-center justify-between gap-2">
+                    <div>
+                        <p id="tax-flag-label" class="text-xs font-bold text-shiba-brown">🛡️ ใช้ลดหย่อนภาษีได้ (Easy E-Receipt / บริจาค / ประกัน)</p>
+                        <p id="tax-flag-desc" class="text-[10px] text-shiba-brownLight">นำไปหักลดหย่อนภาษีประจำปีอัตโนมัติ</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                        <input type="checkbox" id="tx-tax-flag" class="sr-only peer">
+                        <div class="w-10 h-6 bg-shiba-sand peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-shiba-mint"></div>
+                    </label>
+                </div>
+
+                <!-- ปุ่มบันทึก -->
+                <div class="pt-2">
+                    <button type="submit" id="save-tx-btn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-shiba-orange to-amber-500 text-white font-bold text-sm shadow-float flex items-center justify-center gap-2 btn-bounce">
+                        <span>🐾</span><span>บันทึกรายการเลยโฮ่ง!</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. Modal ตั้งค่า Google Gemini API Key (บันทึกปลอดภัยใน localStorage) -->
+    <div id="apikey-modal" class="hidden fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-soft max-h-[92vh] overflow-y-auto modal-pop space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <div class="w-9 h-9 rounded-2xl bg-shiba-orangeLight flex items-center justify-center text-shiba-orangeDark">
+                        <i data-lucide="key-round" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-shiba-brown">ตั้งค่า Gemini AI สแกนสลิป</h3>
+                        <p class="text-[11px] text-shiba-brownLight">โมเดล Google <code class="font-bold text-shiba-orangeDark">gemini-2.5-flash</code></p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeApiKeyModal()" class="p-1.5 rounded-full bg-shiba-cream text-shiba-brownLight hover:text-shiba-brown">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- สถานะคีย์ปัจจุบัน -->
+            <div id="apikey-current-box" class="bg-shiba-cream/80 border border-shiba-sand rounded-2xl p-3 flex items-center justify-between">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="apikey-modal-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 flex-shrink-0"></span>
+                    <span id="apikey-modal-status" class="text-xs font-semibold text-shiba-brown truncate">ยังไม่ได้บันทึก API Key</span>
+                </div>
+                <button type="button" id="apikey-clear-btn" onclick="handleRemoveApiKey()" class="hidden text-[11px] font-bold text-shiba-coral hover:underline flex-shrink-0 ml-2">
+                    ลบคีย์ออก
+                </button>
+            </div>
+
+            <!-- ช่องกรอก API Key -->
+            <div>
+                <label class="block text-xs font-semibold text-shiba-brown mb-1">ใส่ Gemini API Key ของคุณ</label>
+                <div class="relative">
+                    <input type="password" id="gemini-apikey-input" autocomplete="off" spellcheck="false" placeholder="AIzaSy..."
+                        class="w-full pl-3.5 pr-10 py-2.5 bg-shiba-cream/60 border border-shiba-sand rounded-2xl text-xs font-mono text-shiba-brown focus:outline-none focus:border-shiba-orange focus:bg-white">
+                    <button type="button" onclick="toggleApiKeyVisibility()" class="absolute right-3 top-1/2 -translate-y-1/2 text-shiba-brownLight hover:text-shiba-brown" title="แสดง/ซ่อน API Key">
+                        <i id="apikey-eye-icon" data-lucide="eye" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <p id="apikey-feedback-msg" class="hidden text-[11px] mt-1.5 font-medium"></p>
+            </div>
+
+            <!-- คำอธิบายความปลอดภัย -->
+            <div class="bg-shiba-mintLight/50 border border-shiba-mint/30 rounded-2xl p-3 space-y-1">
+                <p class="text-xs font-bold text-shiba-brown flex items-center gap-1.5">
+                    <i data-lucide="shield-check" class="w-4 h-4 text-shiba-mint"></i>
+                    ปลอดภัย 100% ในเบราว์เซอร์ของคุณ
+                </p>
+                <p class="text-[11px] text-shiba-brownLight leading-relaxed">
+                    คีย์ของคุณจะถูกเข้ารหัส (AES-GCM 256-bit) เก็บไว้ใน <code class="text-shiba-brown font-semibold">localStorage</code> เฉพาะเครื่องนี้เท่านั้น ไม่มีการส่งไปเซิร์ฟเวอร์อื่นนอกจาก Google Gemini API โดยตรง และจะไม่ถูกแนบไปกับไฟล์ Backup JSON
+                </p>
+            </div>
+
+            <!-- ลิงก์ขอรับคีย์ฟรีจาก Google AI Studio -->
+            <div class="bg-amber-50/70 border border-shiba-sand rounded-2xl p-3 text-[11px] text-shiba-brown space-y-1">
+                <p class="font-bold">💡 ยังไม่มีคีย์ใช่ไหม? ขอฟรีได้ใน 1 นาที:</p>
+                <p class="text-shiba-brownLight">เข้าไปที่ <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="text-shiba-orangeDark font-bold underline">Google AI Studio (aistudio.google.com)</a> กดปุ่ม <b>Create API Key</b> แล้วคัดลอกมาวางในช่องด้านบนได้เลยโฮ่ง!</p>
+            </div>
+
+            <!-- ปุ่มทดสอบและบันทึก -->
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" id="test-apikey-btn" onclick="handleTestAndSaveApiKey(true)" class="py-2.5 px-3 rounded-2xl bg-shiba-cream border border-shiba-sand text-shiba-brown font-bold text-xs flex items-center justify-center gap-1.5 btn-bounce">
+                    <i data-lucide="zap" class="w-4 h-4 text-shiba-orange"></i>
+                    <span>ทดสอบ & บันทึก</span>
+                </button>
+                <button type="button" id="save-apikey-btn" onclick="handleTestAndSaveApiKey(false)" class="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-shiba-orange to-amber-500 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 btn-bounce">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                    <span>บันทึกคีย์ทันที</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Modal ดูรูปสลิปขนาดเต็ม -->
+    <div id="slip-viewer-modal" class="hidden fixed inset-0 z-[65] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeSlipViewer()">
+        <div class="bg-white w-full max-w-sm rounded-3xl p-4 shadow-soft space-y-3 modal-pop" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between">
+                <div class="min-w-0">
+                    <h4 id="viewer-tx-title" class="text-sm font-bold text-shiba-brown truncate">รูปสลิปแนบ</h4>
+                    <p id="viewer-tx-meta" class="text-[11px] text-shiba-brownLight"></p>
+                </div>
+                <button onclick="closeSlipViewer()" class="p-1.5 rounded-full bg-shiba-cream text-shiba-brown">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="bg-shiba-cream rounded-2xl overflow-hidden max-h-[68vh] flex items-center justify-center border border-shiba-sand">
+                <img id="viewer-slip-img" src="" alt="รูปสลิป" class="max-h-[66vh] w-auto object-contain">
+            </div>
+            <div class="flex justify-end">
+                <a id="viewer-download-link" href="#" download="shiba-slip.jpg" class="px-3.5 py-2 rounded-xl bg-shiba-orangeLight text-shiba-orangeDark text-xs font-bold flex items-center gap-1.5 btn-bounce">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>บันทึกรูปลงเครื่อง</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Modal ตั้งเป้าหมายการออม -->
+    <div id="goal-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-soft space-y-4 modal-pop">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-shiba-brown flex items-center gap-1.5">
+                    <span>🎯</span> ตั้งเป้าหมายการออมเงิน
+                </h3>
+                <button onclick="closeGoalModal()" class="p-1.5 rounded-full bg-shiba-cream text-shiba-brownLight">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div>
+                <label class="block text-xs text-shiba-brownLight mb-1">ยอดเงินออมเป้าหมาย (บาท)</label>
+                <input type="number" id="goal-input" min="100" step="500" placeholder="เช่น 50000"
+                    class="w-full px-3.5 py-2.5 bg-shiba-cream/60 border border-shiba-sand rounded-2xl text-base font-bold text-shiba-brown focus:outline-none focus:border-shiba-orange">
+            </div>
+            <button onclick="saveGoal()" class="w-full py-2.5 rounded-2xl bg-shiba-orange text-white font-bold text-sm shadow-sm btn-bounce">
+                บันทึกเป้าหมายโฮ่ง! 🦴
+            </button>
+        </div>
+    </div>
+
+    <!-- 5. Modal สำรองข้อมูล & สถานะฐานข้อมูล IndexedDB + ติดตั้งแอป -->
+    <div id="backup-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-soft space-y-4 modal-pop max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-shiba-brown flex items-center gap-1.5">
+                    <span>💾</span> พื้นที่จัดเก็บ IndexedDB & สำรองข้อมูล
+                </h3>
+                <button onclick="closeBackupModal()" class="p-1.5 rounded-full bg-shiba-cream text-shiba-brownLight">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- สถานะ IndexedDB -->
+            <div class="bg-shiba-cream/80 border border-shiba-sand rounded-2xl p-3.5 space-y-1.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-shiba-brown flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-shiba-mint"></span>
+                        ฐานข้อมูลถาวร IndexedDB (Offline-First)
+                    </span>
+                    <span id="idb-persist-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-mintLight text-shiba-mint">พร้อมใช้งาน</span>
+                </div>
+                <p id="idb-stats-text" class="text-[11px] text-shiba-brownLight">
+                    กำลังคำนวณพื้นที่จัดเก็บข้อมูล...
+                </p>
+            </div>
+
+            <!-- ปุ่ม Export / Import JSON -->
+            <div class="space-y-2.5">
+                <button onclick="exportBackupJSON()" class="w-full py-2.5 px-4 rounded-2xl bg-shiba-brown text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm btn-bounce">
+                    <i data-lucide="download" class="w-4 h-4 text-shiba-orange"></i>
+                    <span>ดาวน์โหลดไฟล์สำรองข้อมูล (.json รวมรูปสลิป)</span>
+                </button>
+
+                <label for="import-backup-input" class="cursor-pointer w-full py-2.5 px-4 rounded-2xl bg-shiba-cream border border-shiba-sand text-shiba-brown text-xs font-bold flex items-center justify-center gap-2 btn-bounce">
+                    <i data-lucide="upload" class="w-4 h-4 text-shiba-orangeDark"></i>
+                    <span>กู้คืนข้อมูลจากไฟล์สำรอง (.json)</span>
+                </label>
+                <input type="file" id="import-backup-input" accept=".json,application/json" class="hidden" onchange="importBackupJSON(event)">
+            </div>
+
+            <!-- ปุ่มแนะนำการติดตั้งแอปมือถือ PWA -->
+            <div class="pt-2 border-t border-shiba-cream">
+                <button onclick="closeBackupModal(); triggerPwaInstall(true);" class="w-full py-2.5 px-4 rounded-2xl bg-shiba-orangeLight/70 text-shiba-orangeDark text-xs font-bold flex items-center justify-center gap-2 btn-bounce">
+                    <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    <span>วิธีติดตั้งแอปลงจอมือถือ (Add to Home Screen)</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6. Modal ยืนยันการลบรายการ -->
+    <div id="delete-modal" class="hidden fixed inset-0 z-[65] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-xs rounded-3xl p-5 shadow-soft text-center space-y-3.5 modal-pop">
+            <div class="text-4xl">🐶💦</div>
+            <h3 class="text-base font-bold text-shiba-brown">ลบรายการนี้ใช่ไหมโฮ่ง?</h3>
+            <p class="text-xs text-shiba-brownLight">เมื่อลบแล้วจะไม่สามารถกู้คืนรายการและรูปสลิปนี้ได้นะ</p>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button onclick="closeDeleteModal()" class="py-2 rounded-xl bg-shiba-cream text-shiba-brown text-xs font-bold">ยกเลิก</button>
+                <button onclick="confirmDeleteTransaction()" class="py-2 rounded-xl bg-shiba-coral text-white text-xs font-bold btn-bounce">ลบเลย</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 7. Modal คู่มือ Add to Home Screen (iOS / Android PWA) -->
+    <div id="pwa-modal" class="hidden fixed inset-0 z-[65] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-soft space-y-4 modal-pop">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <img src="./icons/icon-192.png" alt="Shiba Wallet" class="w-10 h-10 rounded-2xl border border-shiba-sand">
+                    <div>
+                        <h3 class="text-base font-bold text-shiba-brown">ติดตั้ง Shiba Wallet เต็มจอ</h3>
+                        <p class="text-[11px] text-shiba-brownLight">ใช้งานเหมือนแอปมือถือจริง ไม่ต้องโหลดจากสโตร์</p>
+                    </div>
+                </div>
+                <button onclick="closePwaModal()" class="p-1.5 rounded-full bg-shiba-cream text-shiba-brownLight">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+                <div class="bg-shiba-cream/80 border border-shiba-sand rounded-2xl p-3 space-y-1">
+                    <p class="font-bold text-shiba-brown">🍎 สำหรับ iPhone / iPad (เปิดด้วย Safari)</p>
+                    <p class="text-shiba-brownLight leading-relaxed">
+                        1. แตะปุ่ม <b>แชร์ (Share)</b> <span class="inline-block px-1.5 py-0.5 bg-white rounded border border-shiba-sand text-[10px]">⬆️</span> ด้านล่างจอ<br>
+                        2. เลื่อนลงมาเลือก <b>"เพิ่มไปยังหน้าจอโฮม" (Add to Home Screen)</b><br>
+                        3. กด <b>เพิ่ม (Add)</b> ที่มุมขวาบน
+                    </p>
+                </div>
+
+                <div class="bg-shiba-cream/80 border border-shiba-sand rounded-2xl p-3 space-y-1">
+                    <p class="font-bold text-shiba-brown">🤖 สำหรับ Android (เปิดด้วย Chrome / Edge)</p>
+                    <p class="text-shiba-brownLight leading-relaxed">
+                        1. แตะเมนูจุดสามจุด <b>(⋮)</b> มุมขวาบนของเบราว์เซอร์<br>
+                        2. เลือก <b>"ติดตั้งแอป" (Install app)</b> หรือ <b>"เพิ่มลงในหน้าจอหลัก" (Add to Home screen)</b>
+                    </p>
+                </div>
+            </div>
+
+            <button onclick="closePwaModal()" class="w-full py-2.5 rounded-2xl bg-shiba-orange text-white font-bold text-xs btn-bounce">
+                เข้าใจแล้วโฮ่ง! 🐾
+            </button>
+        </div>
+    </div>
+
+    <!-- ================= APPLICATION LOGIC ================= -->
+    <script>
+        // --- 0. หมวดหมู่รายรับ-รายจ่าย ---
+        const CATEGORIES = {
+            expense: [
+                { id: 'อาหารและเครื่องดื่ม', icon: '🍜', color: '#F49342' },
+                { id: 'เดินทาง', icon: '🚆', color: '#3B82F6' },
+                { id: 'ช้อปปิ้ง', icon: '🛍️', color: '#EC4899' },
+                { id: 'บิลและค่าบริการ', icon: '⚡', color: '#8B5CF6' },
+                { id: 'บันเทิง', icon: '🎮', color: '#F59E0B' },
+                { id: 'สุขภาพ', icon: '💊', color: '#2EAD7B' },
+                { id: 'อื่นๆ', icon: '🐾', color: '#8C6D58' }
+            ],
+            income: [
+                { id: 'เงินเดือน', icon: '💼', color: '#2EAD7B' },
+                { id: 'โบนัส/รายได้เสริม', icon: '🌟', color: '#F59E0B' },
+                { id: 'เงินโอน/ของขวัญ', icon: '🎁', color: '#EC4899' },
+                { id: 'ลงทุน', icon: '📈', color: '#3B82F6' },
+                { id: 'อื่นๆ', icon: '💰', color: '#F49342' }
+            ]
+        };
+
+        // --- 1. ตัวแปรสถานะของแอปพลิเคชัน ---
+        let transactions = [];
+        let currentFilter = 'all';
+        let currentTab = 'home';
+        let currentSlipBase64 = null;
+        let pendingSlipAutoScan = false; // รอสแกนอัตโนมัติทันทีที่ผู้ใช้ใส่ API Key เสร็จ
+        let itemToDeleteId = null;
+        let savingsGoal = 10000;
+        let expenseChartInstance = null;
+        let isChartVisible = true;
+        let deferredInstallPrompt = null;
+
+        // สถานะการตั้งค่าภาษี (บันทึกลง IndexedDB)
+        let taxSettings = {
+            incomeMode: 'auto', // 'auto' หรือ 'manual'
+            manualAnnualIncome: 0,
+            withholdingTax: 0,
+            socialSecurity: 9000,
+            parents: 0,
+            children: 0,
+            homeLoanInterest: 0,
+            insurance: 0,
+            thaiEsg: 0,
+            rmfPvd: 0,
+            easyEReceipt: 0,
+            donate1x: 0,
+            donate2x: 0
+        };
+
+        // ตารางขั้นบันไดภาษีเงินได้บุคคลธรรมดา (กรมสรรพากร)
+        const TAX_BRACKETS = [
+            { min: 0, max: 150000, rate: 0, label: '0 - 150,000 บาท', rateText: 'ยกเว้น (0%)' },
+            { min: 150000, max: 300000, rate: 0.05, label: '150,001 - 300,000 บาท', rateText: '5%' },
+            { min: 300000, max: 500000, rate: 0.10, label: '300,001 - 500,000 บาท', rateText: '10%' },
+            { min: 500000, max: 750000, rate: 0.15, label: '500,001 - 750,000 บาท', rateText: '15%' },
+            { min: 750000, max: 1000000, rate: 0.20, label: '750,001 - 1,000,000 บาท', rateText: '20%' },
+            { min: 1000000, max: 2000000, rate: 0.25, label: '1,000,001 - 2,000,000 บาท', rateText: '25%' },
+            { min: 2000000, max: 5000000, rate: 0.30, label: '2,000,001 - 5,000,000 บาท', rateText: '30%' },
+            { min: 5000000, max: Infinity, rate: 0.35, label: 'มากกว่า 5,000,000 บาท', rateText: '35%' }
+        ];
+
+        // --- 2. ระบบวาดมาสคอตน้องหมาชิบะ SVG ตามอารมณ์ ---
+        function getShibaSVG(mood = 'happy') {
+            let eyes = '';
+            let mouth = '';
+            let extra = '';
+
+            if (mood === 'tax') {
+                eyes = `
+                    <circle cx="76" cy="105" r="6" fill="#3D2314"/>
+                    <circle cx="74" cy="103" r="2" fill="#FFFFFF"/>
+                    <circle cx="124" cy="105" r="6" fill="#3D2314"/>
+                    <circle cx="122" cy="103" r="2" fill="#FFFFFF"/>
+                    <circle cx="76" cy="105" r="15" fill="#FFFFFF" fill-opacity="0.2" stroke="#5C3A21" stroke-width="3"/>
+                    <circle cx="124" cy="105" r="15" fill="#FFFFFF" fill-opacity="0.2" stroke="#5C3A21" stroke-width="3"/>
+                    <line x1="91" y1="105" x2="109" y2="105" stroke="#5C3A21" stroke-width="3"/>
+                `;
+                mouth = `<path d="M91 122 Q100 130 109 122" stroke="#3D2314" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
+                extra = `<text x="150" y="65" font-size="18">🧮</text>`;
+            } else if (mood === 'happy') {
+                eyes = `
+                    <path d="M68 106 Q76 96 84 106" stroke="#3D2314" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+                    <path d="M116 106 Q124 96 132 106" stroke="#3D2314" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+                `;
+                mouth = `
+                    <path d="M88 121 Q94 128 100 121 Q106 128 112 121" stroke="#3D2314" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                    <path d="M94 125 Q100 137 106 125 Z" fill="#FF7B7B"/>
+                `;
+                extra = `<text x="150" y="62" font-size="18">✨</text>`;
+            } else if (mood === 'worried') {
+                eyes = `
+                    <line x1="67" y1="95" x2="83" y2="91" stroke="#5C3A21" stroke-width="2.5" stroke-linecap="round"/>
+                    <line x1="133" y1="95" x2="117" y2="91" stroke="#5C3A21" stroke-width="2.5" stroke-linecap="round"/>
+                    <circle cx="76" cy="106" r="5.5" fill="#3D2314"/>
+                    <circle cx="124" cy="106" r="5.5" fill="#3D2314"/>
+                `;
+                mouth = `<path d="M90 126 Q100 119 110 126" stroke="#3D2314" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
+                extra = `<text x="148" y="68" font-size="18">💧</text>`;
+            } else if (mood === 'scanning') {
+                eyes = `
+                    <circle cx="76" cy="105" r="7" fill="#3D2314"/>
+                    <circle cx="74" cy="102" r="2.5" fill="#FFE066"/>
+                    <circle cx="124" cy="105" r="7" fill="#3D2314"/>
+                    <circle cx="122" cy="102" r="2.5" fill="#FFE066"/>
+                `;
+                mouth = `<ellipse cx="100" cy="124" rx="5" ry="4" fill="#FF7B7B" stroke="#3D2314" stroke-width="2"/>`;
+                extra = `<text x="146" y="66" font-size="18">🔍</text>`;
+            } else {
+                // normal
+                eyes = `
+                    <circle cx="76" cy="105" r="6.2" fill="#3D2314"/>
+                    <circle cx="74" cy="103" r="2.2" fill="#FFFFFF"/>
+                    <circle cx="124" cy="105" r="6.2" fill="#3D2314"/>
+                    <circle cx="122" cy="103" r="2.2" fill="#FFFFFF"/>
+                `;
+                mouth = `<path d="M89 122 Q94.5 128 100 122 Q105.5 128 111 122" stroke="#3D2314" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
+            }
+
+            return `
+                <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" class="w-full h-full drop-shadow-sm">
+                    <!-- หูซ้าย-ขวา -->
+                    <path d="M46 86 L34 34 Q33 26 42 30 L82 56 Z" fill="#D97724" stroke="#5C3A21" stroke-width="3.5" stroke-linejoin="round"/>
+                    <path d="M51 78 L43 42 L73 61 Z" fill="#FFF5E6"/>
+                    <path d="M154 86 L166 34 Q167 26 158 30 L118 56 Z" fill="#D97724" stroke="#5C3A21" stroke-width="3.5" stroke-linejoin="round"/>
+                    <path d="M149 78 L157 42 L127 61 Z" fill="#FFF5E6"/>
+                    <!-- หัวชิบะ -->
+                    <ellipse cx="100" cy="110" rx="64" ry="56" fill="#F49342" stroke="#5C3A21" stroke-width="3.5"/>
+                    <!-- แก้มขาว (Urajiro) -->
+                    <path d="M40 116 Q42 92 70 102 Q85 107 100 97 Q115 107 130 102 Q158 92 160 116 Q156 162 100 163 Q44 162 40 116 Z" fill="#FFF9F2"/>
+                    <!-- คิ้วกลมสีขาว -->
+                    <ellipse cx="77" cy="84" rx="7" ry="4.2" fill="#FFF9F2" transform="rotate(-8 77 84)"/>
+                    <ellipse cx="123" cy="84" rx="7" ry="4.2" fill="#FFF9F2" transform="rotate(8 123 84)"/>
+                    <!-- แก้มชมพู -->
+                    <ellipse cx="60" cy="120" rx="9.5" ry="5.5" fill="#FF9E9E" fill-opacity="0.65"/>
+                    <ellipse cx="140" cy="120" rx="9.5" ry="5.5" fill="#FF9E9E" fill-opacity="0.65"/>
+                    <!-- ตา -->
+                    ${eyes}
+                    <!-- จมูก & ปาก -->
+                    <ellipse cx="100" cy="114" rx="6.8" ry="5" fill="#3D2314"/>
+                    <line x1="100" y1="119" x2="100" y2="123" stroke="#3D2314" stroke-width="2.6" stroke-linecap="round"/>
+                    ${mouth}
+                    <!-- ปลอกคอ & กระดิ่งเหรียญทอง -->
+                    <rect x="66" y="156" width="68" height="11" rx="5.5" fill="#2EAD7B" stroke="#3D2314" stroke-width="3"/>
+                    <circle cx="100" cy="169" r="10.5" fill="#FBBF24" stroke="#3D2314" stroke-width="3"/>
+                    <text x="100" y="173" text-anchor="middle" font-size="11" font-weight="bold" fill="#5C3A21">฿</text>
+                    ${extra}
+                </svg>
+            `;
+        }
+
+        // --- 3. ระบบฐานข้อมูลถาวร IndexedDB (Offline-First ไม่จำกัด 5MB) ---
+        const IDB_NAME = 'ShibaWalletDB';
+        const IDB_VERSION = 1;
+        let idbInstance = null;
+
+        function openShibaDB() {
+            if (idbInstance) return Promise.resolve(idbInstance);
+            return new Promise((resolve, reject) => {
+                if (!('indexedDB' in window)) {
+                    reject(new Error('IndexedDB is not supported in this browser'));
+                    return;
+                }
+                const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    if (!db.objectStoreNames.contains('transactions')) {
+                        const txStore = db.createObjectStore('transactions', { keyPath: 'id' });
+                        txStore.createIndex('date', 'date', { unique: false });
+                        txStore.createIndex('type', 'type', { unique: false });
+                        txStore.createIndex('createdAt', 'createdAt', { unique: false });
+                    }
+                    if (!db.objectStoreNames.contains('settings')) {
+                        db.createObjectStore('settings', { keyPath: 'key' });
+                    }
+                };
+                request.onsuccess = (event) => {
+                    idbInstance = event.target.result;
+                    resolve(idbInstance);
+                };
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function idbGetAllTransactions() {
+            const db = await openShibaDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('transactions', 'readonly');
+                const store = tx.objectStore('transactions');
+                const req = store.getAll();
+                req.onsuccess = () => resolve(req.result || []);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function idbPutTransaction(item) {
+            const db = await openShibaDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('transactions', 'readwrite');
+                tx.objectStore('transactions').put(item);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function idbBulkPutTransactions(items) {
+            const db = await openShibaDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('transactions', 'readwrite');
+                const store = tx.objectStore('transactions');
+                items.forEach(item => {
+                    if (item && item.id) store.put(item);
+                });
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function idbDeleteTransaction(id) {
+            const db = await openShibaDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('transactions', 'readwrite');
+                tx.objectStore('transactions').delete(id);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function idbGetSetting(key, defaultValue = null) {
+            const db = await openShibaDB();
+            return new Promise((resolve) => {
+                const tx = db.transaction('settings', 'readonly');
+                const req = tx.objectStore('settings').get(key);
+                req.onsuccess = () => resolve(req.result ? req.result.value : defaultValue);
+                req.onerror = () => resolve(defaultValue);
+            });
+        }
+
+        async function idbSetSetting(key, value) {
+            const db = await openShibaDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('settings', 'readwrite');
+                tx.objectStore('settings').put({ key, value });
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        function updateSyncStatusBadge() {
+            const syncStatusEl = document.getElementById('sync-status');
+            if (!syncStatusEl) return;
+            const online = navigator.onLine;
+            if (online) {
+                syncStatusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-shiba-mint inline-block"></span> บันทึกถาวร IndexedDB`;
+            } else {
+                syncStatusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-shiba-orange inline-block"></span> โหมดออฟไลน์ (IndexedDB)`;
+            }
+        }
+
+        async function initStorage() {
+            // ขออนุญาตเบราว์เซอร์ล็อกพื้นที่จัดเก็บถาวร (Persistent Storage) ไม่ให้ถูกล้างอัตโนมัติ
+            if (navigator.storage && navigator.storage.persist) {
+                navigator.storage.persist().catch(() => {});
+            }
+
+            try {
+                await openShibaDB();
+
+                // โอนย้ายข้อมูลเดิมจาก localStorage (ถ้ามีจากเวอร์ชันเก่า) เข้าสู่ IndexedDB โดยอัตโนมัติ
+                const migrated = await idbGetSetting('migrated_from_localstorage_v1', false);
+                if (!migrated) {
+                    const legacyTxRaw = localStorage.getItem('shiba_transactions_backup');
+                    if (legacyTxRaw) {
+                        try {
+                            const legacyTx = JSON.parse(legacyTxRaw);
+                            if (Array.isArray(legacyTx) && legacyTx.length > 0) {
+                                await idbBulkPutTransactions(legacyTx);
+                            }
+                            // ล้างก้อนรูปใน localStorage เพื่อคืนพื้นที่ให้เบราว์เซอร์
+                            localStorage.removeItem('shiba_transactions_backup');
+                        } catch (e) {
+                            console.warn('Legacy tx migration skipped:', e);
+                        }
+                    }
+
+                    const legacyGoal = localStorage.getItem('shiba_savings_goal');
+                    if (legacyGoal && !isNaN(parseFloat(legacyGoal))) {
+                        await idbSetSetting('savingsGoal', parseFloat(legacyGoal));
+                    }
+
+                    const legacyTax = localStorage.getItem('shiba_tax_settings');
+                    if (legacyTax) {
+                        try {
+                            await idbSetSetting('taxSettings', JSON.parse(legacyTax));
+                        } catch (e) {}
+                    }
+
+                    await idbSetSetting('migrated_from_localstorage_v1', true);
+                }
+
+                // โหลดค่าเป้าหมายการออม การตั้งค่าภาษี และรายการบัญชีทั้งหมดจาก IndexedDB
+                const savedGoal = await idbGetSetting('savingsGoal', null);
+                if (savedGoal !== null && !isNaN(parseFloat(savedGoal))) {
+                    savingsGoal = parseFloat(savedGoal);
+                }
+
+                const savedTax = await idbGetSetting('taxSettings', null);
+                if (savedTax && typeof savedTax === 'object') {
+                    taxSettings = { ...taxSettings, ...savedTax };
+                }
+
+                transactions = await idbGetAllTransactions();
+                applyTaxSettingsToInputs();
+                updateSyncStatusBadge();
+                renderApp();
+            } catch (error) {
+                console.error('IndexedDB fallback:', error);
+                const syncStatusEl = document.getElementById('sync-status');
+                syncStatusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block"></span> โหมดสำรองในเครื่อง`;
+                applyTaxSettingsToInputs();
+                renderApp();
+            }
+        }
+
+        async function persistNewTransaction(newTx) {
+            await idbPutTransaction(newTx);
+            transactions.push(newTx);
+            renderApp();
+        }
+
+        // --- 4. ระบบจัดเก็บ Gemini API Key อย่างปลอดภัยใน localStorage (AES-GCM 256-bit) ---
+        const API_KEY_STORAGE_NAME = 'shiba_gemini_api_key_v1';
+        const OBFUSCATE_SALT = 'ShibaWallet_LocalGuard_2026';
+
+        async function getOrCreateDeviceCryptoKey() {
+            if (!window.isSecureContext || !window.crypto || !window.crypto.subtle) {
+                return null;
+            }
+            try {
+                let cryptoKey = await idbGetSetting('device_aes_gcm_key', null);
+                if (cryptoKey) return cryptoKey;
+                // สร้างกุญแจ AES-GCM 256-bit แบบ Non-extractable (ดึงค่าดิบของกุญแจออกไม่ได้)
+                cryptoKey = await window.crypto.subtle.generateKey(
+                    { name: 'AES-GCM', length: 256 },
+                    false,
+                    ['encrypt', 'decrypt']
+                );
+                await idbSetSetting('device_aes_gcm_key', cryptoKey);
+                return cryptoKey;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function bytesToBase64(bytes) {
+            let binary = '';
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary);
+        }
+
+        function base64ToBytes(b64) {
+            const binary = atob(b64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        function xorObfuscate(text) {
+            const enc = new TextEncoder().encode(text);
+            const salt = new TextEncoder().encode(OBFUSCATE_SALT);
+            const out = new Uint8Array(enc.length);
+            for (let i = 0; i < enc.length; i++) {
+                out[i] = enc[i] ^ salt[i % salt.length];
+            }
+            return bytesToBase64(out);
+        }
+
+        function xorDeobfuscate(b64) {
+            const data = base64ToBytes(b64);
+            const salt = new TextEncoder().encode(OBFUSCATE_SALT);
+            const out = new Uint8Array(data.length);
+            for (let i = 0; i < data.length; i++) {
+                out[i] = data[i] ^ salt[i % salt.length];
+            }
+            return new TextDecoder().decode(out);
+        }
+
+        async function saveGeminiApiKeyToLocal(rawKey) {
+            const cleanKey = (rawKey || '').trim();
+            if (!cleanKey) throw new Error('กรุณากรอก API Key');
+
+            const cryptoKey = await getOrCreateDeviceCryptoKey();
+            if (cryptoKey) {
+                const iv = window.crypto.getRandomValues(new Uint8Array(12));
+                const encoded = new TextEncoder().encode(cleanKey);
+                const cipherBuf = await window.crypto.subtle.encrypt(
+                    { name: 'AES-GCM', iv },
+                    cryptoKey,
+                    encoded
+                );
+                const payload = JSON.stringify({
+                    v: 1,
+                    alg: 'AES-GCM',
+                    iv: bytesToBase64(iv),
+                    ct: bytesToBase64(new Uint8Array(cipherBuf)),
+                    hint: maskApiKey(cleanKey)
+                });
+                localStorage.setItem(API_KEY_STORAGE_NAME, payload);
+            } else {
+                // Fallback สำหรับการรันผ่าน file:// ที่ไม่มี Web Crypto Subtle
+                const payload = JSON.stringify({
+                    v: 1,
+                    alg: 'XOR-B64',
+                    ct: xorObfuscate(cleanKey),
+                    hint: maskApiKey(cleanKey)
+                });
+                localStorage.setItem(API_KEY_STORAGE_NAME, payload);
+            }
+            await refreshApiKeyStatusUI();
+        }
+
+        async function loadGeminiApiKeyFromLocal() {
+            const rawStored = localStorage.getItem(API_KEY_STORAGE_NAME);
+            if (!rawStored) return '';
+
+            try {
+                const parsed = JSON.parse(rawStored);
+                if (parsed.alg === 'AES-GCM') {
+                    const cryptoKey = await getOrCreateDeviceCryptoKey();
+                    if (!cryptoKey) return '';
+                    const iv = base64ToBytes(parsed.iv);
+                    const ct = base64ToBytes(parsed.ct);
+                    const plainBuf = await window.crypto.subtle.decrypt(
+                        { name: 'AES-GCM', iv },
+                        cryptoKey,
+                        ct
+                    );
+                    return new TextDecoder().decode(plainBuf).trim();
+                }
+                if (parsed.alg === 'XOR-B64') {
+                    return xorDeobfuscate(parsed.ct).trim();
+                }
+            } catch (e) {
+                console.warn('ไม่สามารถถอดรหัส API Key เดิมได้ กรุณาบันทึกคีย์ใหม่:', e);
+                return '';
+            }
+            return '';
+        }
+
+        function getStoredApiKeyHint() {
+            const rawStored = localStorage.getItem(API_KEY_STORAGE_NAME);
+            if (!rawStored) return '';
+            try {
+                const parsed = JSON.parse(rawStored);
+                return parsed.hint || 'AIza••••••••';
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function maskApiKey(key) {
+            if (!key || key.length < 10) return '••••••••';
+            return `${key.slice(0, 6)}••••••••${key.slice(-4)}`;
+        }
+
+        async function refreshApiKeyStatusUI() {
+            const key = await loadGeminiApiKeyFromLocal();
+            const hasKey = Boolean(key);
+            const hint = hasKey ? maskApiKey(key) : getStoredApiKeyHint();
+
+            const dotEl = document.getElementById('ai-key-dot');
+            const homeBadgeEl = document.getElementById('home-ai-badge');
+            const txStatusEl = document.getElementById('tx-ai-status-text');
+            const modalDotEl = document.getElementById('apikey-modal-dot');
+            const modalStatusEl = document.getElementById('apikey-modal-status');
+            const clearBtnEl = document.getElementById('apikey-clear-btn');
+
+            if (hasKey) {
+                if (dotEl) dotEl.className = 'w-2 h-2 rounded-full bg-shiba-mint';
+                if (homeBadgeEl) homeBadgeEl.innerHTML = `<span class="text-shiba-mint">✨ Gemini 2.5 พร้อมใช้</span>`;
+                if (txStatusEl) txStatusEl.innerHTML = `พร้อมสแกนสลิปด้วย <b>Gemini 2.5 Flash</b> (${escapeHTML(hint)})`;
+                if (modalDotEl) modalDotEl.className = 'w-2.5 h-2.5 rounded-full bg-shiba-mint flex-shrink-0';
+                if (modalStatusEl) modalStatusEl.textContent = `บันทึกคีย์แล้ว (${hint})`;
+                if (clearBtnEl) clearBtnEl.classList.remove('hidden');
+            } else {
+                if (dotEl) dotEl.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+                if (homeBadgeEl) homeBadgeEl.innerHTML = `<span class="text-shiba-orangeDark">🔑 ตั้งค่า Gemini API</span>`;
+                if (txStatusEl) txStatusEl.textContent = 'ยังไม่ได้ใส่ Gemini API Key (กดเพื่อตั้งค่าก่อนสแกนสลิป)';
+                if (modalDotEl) modalDotEl.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 flex-shrink-0';
+                if (modalStatusEl) modalStatusEl.textContent = 'ยังไม่ได้บันทึก API Key ในเครื่องนี้';
+                if (clearBtnEl) clearBtnEl.classList.add('hidden');
+            }
+        }
+
+        window.openApiKeyModal = async function() {
+            const modal = document.getElementById('apikey-modal');
+            const input = document.getElementById('gemini-apikey-input');
+            const feedback = document.getElementById('apikey-feedback-msg');
+            feedback.classList.add('hidden');
+            input.value = '';
+            input.type = 'password';
+
+            await refreshApiKeyStatusUI();
+            const existingKey = await loadGeminiApiKeyFromLocal();
+            if (existingKey) {
+                input.placeholder = `บันทึกไว้แล้ว: ${maskApiKey(existingKey)} (วางใหม่เพื่อเปลี่ยน)`;
+            } else {
+                input.placeholder = 'วางคีย์ AIzaSy... ที่ได้จาก Google AI Studio';
+            }
+            modal.classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        window.closeApiKeyModal = function() {
+            document.getElementById('apikey-modal').classList.add('hidden');
+            document.getElementById('gemini-apikey-input').value = '';
+        };
+
+        window.toggleApiKeyVisibility = function() {
+            const input = document.getElementById('gemini-apikey-input');
+            const icon = document.getElementById('apikey-eye-icon');
+            if (input.type === 'password') {
+                input.type = 'text';
+                icon.setAttribute('data-lucide', 'eye-off');
+            } else {
+                input.type = 'password';
+                icon.setAttribute('data-lucide', 'eye');
+            }
+            lucide.createIcons();
+        };
+
+        function showApiKeyFeedback(msg, isError = false) {
+            const el = document.getElementById('apikey-feedback-msg');
+            el.textContent = msg;
+            el.className = `text-[11px] mt-1.5 font-semibold ${isError ? 'text-shiba-coral' : 'text-shiba-mint'}`;
+            el.classList.remove('hidden');
+        }
+
+        window.handleTestAndSaveApiKey = async function(shouldTestOnline = true) {
+            const input = document.getElementById('gemini-apikey-input');
+            let candidateKey = input.value.trim();
+
+            // หากช่องว่างและผู้ใช้กดทดสอบ ให้ลองดึงคีย์ที่เคยบันทึกไว้มาทดสอบได้
+            if (!candidateKey) {
+                candidateKey = await loadGeminiApiKeyFromLocal();
+            }
+            if (!candidateKey) {
+                showApiKeyFeedback('กรุณาวาง Gemini API Key (ขึ้นต้นด้วย AIza...) ก่อนนะโฮ่ง', true);
+                return;
+            }
+            if (candidateKey.length < 20) {
+                showApiKeyFeedback('รูปแบบ API Key สั้นผิดปกติ กรุณาตรวจสอบอีกครั้งนะโฮ่ง', true);
+                return;
+            }
+
+            const testBtn = document.getElementById('test-apikey-btn');
+            const saveBtn = document.getElementById('save-apikey-btn');
+            testBtn.disabled = true;
+            saveBtn.disabled = true;
+
+            try {
+                if (shouldTestOnline && navigator.onLine) {
+                    showApiKeyFeedback('กำลังทดสอบการเชื่อมต่อกับโมเดล gemini-2.5-flash...', false);
+                    const testResp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'x-goog-api-key': candidateKey
+                        },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: 'ตอบคำว่า OK' }] }],
+                            generationConfig: { maxOutputTokens: 8 }
+                        })
+                    });
+
+                    if (!testResp.ok) {
+                        const errBody = await testResp.json().catch(() => ({}));
+                        const errMsg = errBody?.error?.message || `HTTP ${testResp.status}`;
+                        throw new Error(`API Key ใช้งานไม่ได้: ${errMsg}`);
+                    }
+                }
+
+                await saveGeminiApiKeyToLocal(candidateKey);
+                input.value = '';
+                showToast('บันทึก Gemini API Key อย่างปลอดภัยเรียบร้อยโฮ่ง! ✨');
+                closeApiKeyModal();
+
+                // หากมีรูปสลิปรอสแกนอยู่ ให้สแกนต่อทันทีโดยไม่ต้องอัปโหลดใหม่!
+                if (pendingSlipAutoScan && currentSlipBase64) {
+                    pendingSlipAutoScan = false;
+                    await runGeminiScanOnCurrentSlip();
+                }
+            } catch (err) {
+                showApiKeyFeedback(err.message || 'ไม่สามารถเชื่อมต่อ Gemini API ได้', true);
+            } finally {
+                testBtn.disabled = false;
+                saveBtn.disabled = false;
+            }
+        };
+
+        window.handleRemoveApiKey = async function() {
+            localStorage.removeItem(API_KEY_STORAGE_NAME);
+            document.getElementById('gemini-apikey-input').value = '';
+            await refreshApiKeyStatusUI();
+            showApiKeyFeedback('ลบ Gemini API Key ออกจากเครื่องเรียบร้อยแล้ว', false);
+            showToast('ลบ API Key ออกจาก localStorage แล้วโฮ่ง');
+        };
+
+        // --- 5. ระบบบีบอัดรูปสลิป & วิเคราะห์ด้วย Google Gemini API (gemini-2.5-flash) ---
+        function compressSlipImage(file, maxDimension = 1440, quality = 0.82) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let { width, height } = img;
+                        if (width > maxDimension || height > maxDimension) {
+                            if (width > height) {
+                                height = Math.round((height * maxDimension) / width);
+                                width = maxDimension;
+                            } else {
+                                width = Math.round((width * maxDimension) / height);
+                                height = maxDimension;
+                            }
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.fillRect(0, 0, width, height);
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้'));
+                    img.src = e.target.result;
+                };
+                reader.onerror = () => reject(new Error('เกิดข้อผิดพลาดในการโหลดรูปภาพ'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // แปลงวันที่ให้เป็น ค.ศ. YYYY-MM-DD เสมอ (ป้องกันกรณีสลิปไทยเป็นปี พ.ศ. เช่น 2568 / 2569)
+        function normalizeSlipDate(dateStr) {
+            const todayStr = new Date().toISOString().split('T')[0];
+            if (!dateStr || typeof dateStr !== 'string') return todayStr;
+            const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (!match) return todayStr;
+            let year = parseInt(match[1], 10);
+            const month = parseInt(match[2], 10);
+            const day = parseInt(match[3], 10);
+            if (year >= 2400) {
+                year -= 543; // แปลง พ.ศ. เป็น ค.ศ.
+            }
+            if (month < 1 || month > 12 || day < 1 || day > 31) return todayStr;
+            return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        }
+
+        async function analyzeSlipWithGemini(base64DataUrl) {
+            const apiKey = await loadGeminiApiKeyFromLocal();
+            if (!apiKey) {
+                const err = new Error('MISSING_API_KEY');
+                err.code = 'MISSING_API_KEY';
+                throw err;
+            }
+
+            const [headerPart, base64Clean] = base64DataUrl.split(',');
+            const mimeMatch = headerPart.match(/data:(.*?);base64/);
+            const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+
+            const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+            const todayStr = new Date().toISOString().split('T')[0];
+
+            const prompt = `คุณคือผู้เชี่ยวชาญการอ่านสลิปโอนเงินธนาคารไทย (PromptPay / K PLUS / SCB / Krungthai / Bangkok Bank / Krungsri / ttb / TrueMoney) และใบกำกับภาษี / ใบเสร็จลดหย่อนภาษีของประเทศไทย
+วิเคราะห์รูปภาพนี้แล้วดึงข้อมูลเป็น JSON ตามเกณฑ์ต่อไปนี้:
+1. type: "expense" (สำหรับการโอนเงินจ่าย ซื้อสินค้า ชำระบิล บริจาค จ่ายเบี้ยประกัน) หรือ "income" (เฉพาะกรณีเป็นหลักฐานรับเงินเดือน สลิปเงินเดือน หรือรายการเงินโอนเข้าบัญชีของเราอย่างชัดเจน) โดยปกติสลิปโอนเงินทั่วไปคือ "expense"
+2. amount: ตัวเลขจำนวนเงินสุทธิที่โอนหรือชำระจริง (number เช่น 1250.50) ห้ามนำค่าธรรมเนียม 0.00 หรือเลขรหัสอ้างอิงมาปน
+3. category: เลือกให้ตรงกับหมวดหมู่ใดหมวดหมู่หนึ่งต่อไปนี้เท่านั้น:
+   - ถ้ารายจ่าย ("expense"): "อาหารและเครื่องดื่ม", "เดินทาง", "ช้อปปิ้ง", "บิลและค่าบริการ", "บันเทิง", "สุขภาพ", "อื่นๆ"
+   - ถ้ารายรับ ("income"): "เงินเดือน", "โบนัส/รายได้เสริม", "เงินโอน/ของขวัญ", "ลงทุน", "อื่นๆ"
+4. title: ชื่อร้านค้า ชื่อผู้รับโอน หรือรายการสั้นๆ ภาษาไทยที่เข้าใจง่าย (เช่น "โอนให้ ร้านกาแฟอเมซอน", "ชำระค่าไฟฟ้า กฟน.", "บริจาค โรงพยาบาลศิริราช")
+5. date: วันที่ทำรายการในรูปแบบ ค.ศ. YYYY-MM-DD เท่านั้น!
+   *สำคัญมากสำหรับสลิปภาษาไทย*: สลิปไทยมักแสดงปี พ.ศ. เช่น "2568", "2569" หรือเลขท้าย 2 หลัก "68", "69" (เช่น "15 ม.ค. 69" = พ.ศ. 2569) ให้แปลงปี พ.ศ. ลบด้วย 543 เป็นปี ค.ศ. เสมอ (เช่น 2569 -> 2026, 2568 -> 2025) หากไม่พบวันที่ให้ใช้ "${todayStr}"
+6. isTaxRelevant: boolean
+   - กรณีรายจ่าย: true เฉพาะเมื่อเห็นหลักฐานที่ใช้ลดหย่อนภาษีได้ชัดเจน เช่น มีคำว่า "ใบกำกับภาษีเต็มรูป", "Tax Invoice", "e-Tax Invoice", "e-Receipt", "Easy E-Receipt", "e-Donation", "ใบอนุโมทนาบัตร", "บริจาค", "มูลนิธิ", "โรงพยาบาล", "เบี้ยประกันชีวิต/สุขภาพ", "RMF", "ThaiESG" (หากเป็นสลิปโอนเงินธรรมดาหรือใบเสร็จย่อทั่วไปให้เป็น false)
+   - กรณีรายรับ: true หากเป็นเงินเดือน ค่าจ้าง โบนัส รายได้วิชาชีพที่ต้องยื่นภาษี; false หากเป็นเงินโอนคืนหรือของขวัญ
+7. summaryNote: ข้อความสั้นๆ ภาษาไทยไม่เกิน 60 ตัวอักษร สรุปสิ่งที่ตรวจพบ เช่น "สลิปโอนเงิน • แปลงวันที่ พ.ศ. เป็น ค.ศ. แล้ว" หรือ "ใบกำกับภาษี e-Tax Invoice ใช้ลดหย่อนได้"`;
+
+            const payload = {
+                contents: [{
+                    role: 'user',
+                    parts: [
+                        { text: prompt },
+                        {
+                            inlineData: {
+                                mimeType,
+                                data: base64Clean
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: 'application/json',
+                    responseSchema: {
+                        type: 'OBJECT',
+                        properties: {
+                            type: { type: 'STRING', enum: ['income', 'expense'] },
+                            amount: { type: 'NUMBER' },
+                            category: { type: 'STRING' },
+                            title: { type: 'STRING' },
+                            date: { type: 'STRING' },
+                            isTaxRelevant: { type: 'BOOLEAN' },
+                            summaryNote: { type: 'STRING' }
+                        },
+                        required: ['type', 'amount', 'category', 'title', 'date', 'isTaxRelevant']
+                    }
+                }
+            };
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': apiKey
+                },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errJson = await response.json().catch(() => ({}));
+                const apiMessage = errJson?.error?.message || `HTTP ${response.status}`;
+                if (response.status === 400 || response.status === 401 || response.status === 403) {
+                    const keyErr = new Error(`API Key ไม่ถูกต้องหรือไม่มีสิทธิ์เข้าถึง (${apiMessage})`);
+                    keyErr.code = 'INVALID_API_KEY';
+                    throw keyErr;
+                }
+                throw new Error(`เรียกใช้ Gemini 2.5 Flash ไม่สำเร็จ: ${apiMessage}`);
+            }
+
+            const result = await response.json();
+            const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!rawText) {
+                throw new Error('AI ไม่สามารถอ่านข้อความจากรูปภาพนี้ได้ ลองถ่ายให้ชัดขึ้นนะโฮ่ง');
+            }
+
+            return JSON.parse(rawText);
+        }
+
+        window.handleSlipUpload = async function(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            event.target.value = ''; // รีเซ็ตเพื่อให้เลือกรูปเดิมซ้ำได้ถ้าต้องการ
+
+            try {
+                // 1. เปิดหน้าต่างฟอร์มและบีบอัดรูปสลิปให้คมชัดขนาดกะทัดรัดสำหรับเก็บลง IndexedDB
+                openEntryModal(false);
+                currentSlipBase64 = await compressSlipImage(file);
+
+                document.getElementById('slip-preview-img').src = currentSlipBase64;
+                document.getElementById('slip-preview-container').classList.remove('hidden');
+                document.getElementById('upload-in-modal-btn').classList.add('hidden');
+                document.getElementById('ai-scan-result-note').textContent = 'แนบรูปสลิปพร้อมบันทึกลง IndexedDB แล้ว';
+
+                // 2. ตรวจสอบว่ามี Gemini API Key หรือยัง
+                const existingKey = await loadGeminiApiKeyFromLocal();
+                if (!existingKey) {
+                    pendingSlipAutoScan = true;
+                    document.getElementById('ai-scan-result-note').textContent = 'กรุณาใส่ Gemini API Key เพื่อให้ AI อ่านสลิปใบนี้ให้อัตโนมัติ';
+                    showToast('ใส่ Gemini API Key ก่อนนะโฮ่ง แล้วชิบะจะสแกนสลิปใบนี้ให้ทันที! 🔑');
+                    await openApiKeyModal();
+                    return;
+                }
+
+                // 3. ส่งสแกนด้วย Gemini 2.5 Flash
+                await runGeminiScanOnCurrentSlip();
+            } catch (err) {
+                console.error(err);
+                showToast(err.message || 'เกิดข้อผิดพลาดในการโหลดรูปสลิป');
+            }
+        };
+
+        async function runGeminiScanOnCurrentSlip() {
+            if (!currentSlipBase64) return;
+            if (!navigator.onLine) {
+                document.getElementById('ai-scan-result-note').textContent = 'ออฟไลน์อยู่: แนบรูปสลิปลงเครื่องแล้ว กรอกยอดเงินเองได้เลยโฮ่ง!';
+                showToast('ตอนนี้ไม่มีอินเทอร์เน็ต รูปสลิปถูกแนบไว้แล้ว กรอกตัวเลขเองได้เลยนะโฮ่ง 📴');
+                return;
+            }
+
+            const scanningBox = document.getElementById('ai-scanning-box');
+            const scanningIcon = document.getElementById('scanning-shiba-icon');
+            const noteEl = document.getElementById('ai-scan-result-note');
+
+            scanningIcon.innerHTML = getShibaSVG('scanning');
+            scanningBox.classList.remove('hidden');
+
+            try {
+                const extracted = await analyzeSlipWithGemini(currentSlipBase64);
+
+                // เติมข้อมูลลงในฟอร์ม
+                const typeRadio = document.querySelector(`input[name="tx-type"][value="${extracted.type}"]`);
+                if (typeRadio) {
+                    typeRadio.checked = true;
+                    updateCategoryOptions();
+                }
+
+                if (extracted.amount > 0) {
+                    document.getElementById('tx-amount').value = extracted.amount;
+                }
+                if (extracted.title) {
+                    document.getElementById('tx-title').value = extracted.title;
+                }
+                if (extracted.date) {
+                    document.getElementById('tx-date').value = normalizeSlipDate(extracted.date);
+                }
+
+                // ตั้งค่าสถานะภาษีจาก AI
+                document.getElementById('tx-tax-flag').checked = Boolean(extracted.isTaxRelevant);
+
+                // เลือกหมวดหมู่ให้ตรง
+                const catSelect = document.getElementById('tx-category');
+                const optionExists = Array.from(catSelect.options).some(opt => opt.value === extracted.category);
+                if (optionExists) {
+                    catSelect.value = extracted.category;
+                }
+
+                noteEl.textContent = extracted.summaryNote
+                    ? `✨ ${extracted.summaryNote}`
+                    : '✨ Gemini 2.5 Flash อ่านข้อมูลสลิปสำเร็จแล้ว!';
+                showToast('สแกนสลิปสำเร็จ! ตรวจสอบความถูกต้องได้เลยโฮ่ง 🐶');
+            } catch (error) {
+                console.error('Gemini Slip OCR error:', error);
+                if (error.code === 'MISSING_API_KEY' || error.code === 'INVALID_API_KEY') {
+                    pendingSlipAutoScan = true;
+                    noteEl.textContent = '⚠️ กรุณาตรวจสอบ Gemini API Key แล้วกดสแกนซ้ำ';
+                    showToast('กรุณาตรวจสอบ Gemini API Key อีกครั้งนะโฮ่ง 🔑');
+                    openApiKeyModal();
+                } else {
+                    noteEl.textContent = '⚠️ อ่านสลิปอัตโนมัติไม่สำเร็จ สามารถกรอกข้อมูลเองได้';
+                    showToast(error.message || 'สแกนสลิปไม่สำเร็จ กรอกข้อมูลเองได้เลยนะโฮ่ง');
+                }
+            } finally {
+                scanningBox.classList.add('hidden');
+            }
+        }
+
+        window.rescanCurrentSlip = async function() {
+            const key = await loadGeminiApiKeyFromLocal();
+            if (!key) {
+                pendingSlipAutoScan = true;
+                openApiKeyModal();
+                return;
+            }
+            await runGeminiScanOnCurrentSlip();
+        };
+
+        window.removeCurrentSlip = function() {
+            currentSlipBase64 = null;
+            pendingSlipAutoScan = false;
+            document.getElementById('slip-preview-container').classList.add('hidden');
+            document.getElementById('upload-in-modal-btn').classList.remove('hidden');
+        };
+
+        window.openCurrentPreviewFull = function() {
+            if (!currentSlipBase64) return;
+            document.getElementById('viewer-tx-title').textContent = 'ตัวอย่างสลิปที่กำลังจะบันทึก';
+            document.getElementById('viewer-tx-meta').textContent = 'ตรวจสอบความชัดเจนของตัวเลข';
+            document.getElementById('viewer-slip-img').src = currentSlipBase64;
+            document.getElementById('viewer-download-link').href = currentSlipBase64;
+            document.getElementById('slip-viewer-modal').classList.remove('hidden');
+        };
+
+        // --- 6. ระบบแสดงผลหน้าจอหลัก กราฟ และมาสคอต ---
+        function formatNumber(num) {
+            const val = parseFloat(num) || 0;
+            return val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function formatDateThai(dateStr) {
+            if (!dateStr) return '';
+            const parts = dateStr.split('-');
+            if (parts.length !== 3) return dateStr;
+            const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            const y = parseInt(parts[0], 10) + 543;
+            const m = months[parseInt(parts[1], 10) - 1] || parts[1];
+            const d = parseInt(parts[2], 10);
+            return `${d} ${m} ${String(y).slice(-2)}`;
+        }
+
+        function escapeHTML(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function renderApp() {
+            let totalIncome = 0;
+            let totalExpense = 0;
+
+            transactions.forEach(tx => {
+                const amt = parseFloat(tx.amount) || 0;
+                if (tx.type === 'income') totalIncome += amt;
+                else totalExpense += amt;
+            });
+
+            const netBalance = totalIncome - totalExpense;
+
+            document.getElementById('total-balance').textContent = formatNumber(netBalance);
+            document.getElementById('total-income').textContent = `+฿${formatNumber(totalIncome)}`;
+            document.getElementById('total-expense').textContent = `-฿${formatNumber(totalExpense)}`;
+            document.getElementById('tx-total-count-badge').textContent = `${transactions.length} รายการ`;
+
+            // อัปเดตเป้าหมายการออม
+            const savedAmt = Math.max(0, netBalance);
+            const pct = savingsGoal > 0 ? Math.min(100, Math.round((savedAmt / savingsGoal) * 100)) : 0;
+            document.getElementById('goal-subtitle').textContent = `สะสม ฿${formatNumber(savedAmt)} / ฿${formatNumber(savingsGoal)}`;
+            document.getElementById('goal-percent-badge').textContent = `${pct}%`;
+            document.getElementById('goal-progress-bar').style.width = `${pct}%`;
+
+            // อัปเดตอารมณ์และคำพูดของน้องชิบะในหน้าหลัก
+            updateHomeShibaMascot(totalIncome, totalExpense, netBalance, pct);
+
+            // อัปเดตกราฟรายจ่าย
+            renderExpenseChart();
+
+            // อัปเดตรายการประวัติ (ทั้งหน้าหลักและหน้ารายการทั้งหมด)
+            renderTransactionList();
+
+            // คำนวณและอัปเดตหน้าภาษี
+            calculateAndRenderTax();
+        }
+
+        function updateHomeShibaMascot(income, expense, balance, goalPct) {
+            const container = document.getElementById('shiba-mascot-container');
+            const badge = document.getElementById('shiba-mood-badge');
+            const speech = document.getElementById('shiba-speech-text');
+
+            if (transactions.length === 0) {
+                container.innerHTML = getShibaSVG('normal');
+                badge.textContent = '🐕 ผู้ช่วยชิบะพร้อมแล้ว';
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-orange text-white';
+                speech.innerHTML = 'โฮ่ง! กดปุ่มกล้องด้านล่างเพื่อถ่ายรูปสลิปใบแรกได้เลย ข้อมูลทั้งหมดเก็บถาวรในเครื่องแบบ Offline-First นะ!';
+            } else if (balance < 0) {
+                container.innerHTML = getShibaSVG('worried');
+                badge.textContent = '🐶 ชิบะเป็นห่วงนะ';
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-coral text-white';
+                speech.innerHTML = `ช่วงนี้รายจ่ายมากกว่ายอดรายรับอยู่ <b>฿${formatNumber(Math.abs(balance))}</b> ลองเช็กกราฟหมวดหมู่ด้านล่างเพื่อวางแผนประหยัดกันโฮ่ง!`;
+            } else if (goalPct >= 100) {
+                container.innerHTML = getShibaSVG('happy');
+                badge.textContent = '🎉 พิชิตเป้าหมายสำเร็จ!';
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-mint text-white';
+                speech.innerHTML = `เก่งสุดๆ ไปเลยโฮ่ง! เงินออมทะลุเป้าหมาย <b>฿${formatNumber(savingsGoal)}</b> เรียบร้อยแล้ว กดตั้งเป้าหมายใหม่ที่ท้าทายขึ้นได้เลย! 🦴`;
+            } else {
+                container.innerHTML = getShibaSVG('happy');
+                badge.textContent = '✨ วินัยการเงินเยี่ยมมาก';
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-shiba-mint text-white';
+                speech.innerHTML = `ยอดคงเหลือเป็นบวก <b>฿${formatNumber(balance)}</b> คิดเป็น <b>${goalPct}%</b> ของเป้าหมายการออมแล้ว สู้ต่อไปนะโฮ่ง!`;
+            }
+        }
+
+        function renderExpenseChart() {
+            const canvas = document.getElementById('expenseChart');
+            const emptyMsg = document.getElementById('empty-chart-msg');
+            const expenseTxs = transactions.filter(t => t.type === 'expense');
+
+            if (expenseTxs.length === 0) {
+                canvas.classList.add('hidden');
+                emptyMsg.classList.remove('hidden');
+                if (expenseChartInstance) {
+                    expenseChartInstance.destroy();
+                    expenseChartInstance = null;
+                }
+                return;
+            }
+
+            canvas.classList.remove('hidden');
+            emptyMsg.classList.add('hidden');
+
+            const sumsByCat = {};
+            expenseTxs.forEach(t => {
+                sumsByCat[t.category] = (sumsByCat[t.category] || 0) + (parseFloat(t.amount) || 0);
+            });
+
+            const labels = Object.keys(sumsByCat);
+            const dataValues = labels.map(l => sumsByCat[l]);
+            const colors = labels.map(l => {
+                const found = CATEGORIES.expense.find(c => c.id === l);
+                return found ? found.color : '#8C6D58';
+            });
+
+            if (expenseChartInstance) {
+                expenseChartInstance.data.labels = labels;
+                expenseChartInstance.data.datasets[0].data = dataValues;
+                expenseChartInstance.data.datasets[0].backgroundColor = colors;
+                expenseChartInstance.update();
+            } else if (typeof Chart !== 'undefined') {
+                expenseChartInstance = new Chart(canvas, {
+                    type: 'doughnut',
+                    data: {
+                        labels,
+                        datasets: [{
+                            data: dataValues,
+                            backgroundColor: colors,
+                            borderWidth: 2,
+                            borderColor: '#FFFFFF'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '64%',
+                        plugins: {
+                            legend: {
+                                position: 'right',
+                                labels: {
+                                    boxWidth: 10,
+                                    font: { family: 'Prompt', size: 11 },
+                                    color: '#3D2314'
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        window.toggleChartWidget = function() {
+            isChartVisible = !isChartVisible;
+            const body = document.getElementById('chart-widget-body');
+            const btn = document.getElementById('chart-toggle-btn');
+            if (isChartVisible) {
+                body.classList.remove('hidden');
+                btn.innerHTML = `<span>ซ่อนกราฟ</span><i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>`;
+            } else {
+                body.classList.add('hidden');
+                btn.innerHTML = `<span>แสดงกราฟ</span><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>`;
+            }
+            lucide.createIcons();
+        };
+
+        // --- 7. ระบบแสดงรายการธุรกรรมและการกรอง ---
+        function renderTransactionList() {
+            const listEl = document.getElementById('transaction-list');
+            const homeRecentEl = document.getElementById('home-recent-list');
+            const deductibleCountBadge = document.getElementById('deductible-count-badge');
+
+            const deductibleCount = transactions.filter(t => t.type === 'expense' && t.isTaxRelevant).length;
+            if (deductibleCountBadge) {
+                deductibleCountBadge.textContent = `ลดหย่อนได้ ${deductibleCount} รายการ`;
+            }
+            
+            let filtered = transactions.filter(tx => {
+                if (currentFilter === 'all') return true;
+                if (currentFilter === 'tax') return Boolean(tx.isTaxRelevant);
+                return tx.type === currentFilter;
+            });
+
+            filtered.sort((a, b) => {
+                const dateDiff = new Date(b.date) - new Date(a.date);
+                if (dateDiff !== 0) return dateDiff;
+                return (b.createdAt || 0) - (a.createdAt || 0);
+            });
+
+            const createCardHTML = (tx) => {
+                const isIncome = tx.type === 'income';
+                const catList = isIncome ? CATEGORIES.income : CATEGORIES.expense;
+                const catObj = catList.find(c => c.id === tx.category) || { icon: '🐾', color: '#F49342' };
+                const formattedDate = formatDateThai(tx.date);
+
+                return `
+                    <div class="bg-white rounded-2xl p-3.5 shadow-card border border-shiba-sand/50 flex items-center justify-between gap-2.5 transition hover:border-shiba-orange/40">
+                        <div class="flex items-center gap-3 min-w-0 flex-1">
+                            <div class="w-11 h-11 rounded-2xl flex items-center justify-center text-xl flex-shrink-0" style="background-color: ${catObj.color}20;">
+                                ${catObj.icon}
+                            </div>
+                            
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <h4 class="text-sm font-semibold text-shiba-brown truncate">${escapeHTML(tx.title)}</h4>
+                                    ${tx.slipImage ? `
+                                        <button onclick="viewSlipImage('${tx.id}')" class="flex-shrink-0 text-[10px] bg-shiba-orangeLight text-shiba-orangeDark px-1.5 py-0.5 rounded-md flex items-center gap-0.5 font-medium hover:bg-shiba-orange hover:text-white transition" title="ดูรูปสลิป">
+                                            <i data-lucide="image" class="w-3 h-3"></i> สลิป
+                                        </button>
+                                    ` : ''}
+                                    ${tx.isTaxRelevant ? `
+                                        <span class="flex-shrink-0 text-[10px] ${isIncome ? 'bg-amber-100 text-amber-800' : 'bg-shiba-mintLight text-shiba-mint'} px-1.5 py-0.5 rounded-md font-semibold">
+                                            ${isIncome ? '🧾 คิดภาษี' : '🛡️ ลดหย่อนได้'}
+                                        </span>
+                                    ` : ''}
+                                </div>
+                                <div class="flex items-center gap-2 text-[11px] text-shiba-brownLight mt-0.5">
+                                    <span>${escapeHTML(tx.category)}</span>
+                                    <span>•</span>
+                                    <span>${formattedDate}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <span class="text-sm font-bold ${isIncome ? 'text-shiba-mint' : 'text-shiba-coral'}">
+                                ${isIncome ? '+' : '-'}฿${formatNumber(tx.amount)}
+                            </span>
+                            <button onclick="promptDelete('${tx.id}')" class="p-1.5 rounded-xl text-shiba-brownLight/60 hover:text-shiba-coral hover:bg-shiba-coralLight/50 transition" title="ลบรายการนี้">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            };
+
+            const emptyHTML = `
+                <div class="bg-white rounded-3xl p-8 text-center shadow-card border border-shiba-sand/60">
+                    <div class="text-4xl mb-2">🐕</div>
+                    <p class="text-sm font-semibold text-shiba-brown">ยังไม่มีรายการในหมวดนี้โฮ่ง</p>
+                    <p class="text-xs text-shiba-brownLight mt-1">กดปุ่มกล้องด้านล่างเพื่อถ่ายรูปสลิปใบแรกเลย!</p>
+                </div>
+            `;
+
+            listEl.innerHTML = filtered.length === 0 ? emptyHTML : filtered.map(createCardHTML).join('');
+
+            const allSorted = [...transactions].sort((a, b) => {
+                const dateDiff = new Date(b.date) - new Date(a.date);
+                if (dateDiff !== 0) return dateDiff;
+                return (b.createdAt || 0) - (a.createdAt || 0);
+            });
+            homeRecentEl.innerHTML = allSorted.length === 0 ? emptyHTML : allSorted.slice(0, 4).map(createCardHTML).join('');
+
+            lucide.createIcons();
+        }
+
+        window.setFilter = function(filter) {
+            currentFilter = filter;
+            ['all', 'income', 'expense', 'tax'].forEach(f => {
+                const btn = document.getElementById(`filter-${f}`);
+                if (!btn) return;
+                if (f === filter) {
+                    btn.className = 'px-2.5 py-1 rounded-lg bg-white text-shiba-brown shadow-sm transition';
+                } else {
+                    btn.className = 'px-2.5 py-1 rounded-lg text-shiba-brownLight hover:text-shiba-brown transition';
+                }
+            });
+            renderTransactionList();
+        };
+
+        // --- 7.5 ระบบสลับแท็บ (Navigation Tabs) ---
+        window.switchTab = function(tabName) {
+            currentTab = tabName;
+            ['home', 'transactions', 'tax'].forEach(t => {
+                const mainEl = document.getElementById(`tab-${t}`);
+                const navEl = document.getElementById(`nav-${t}`);
+                if (t === tabName) {
+                    mainEl.classList.remove('hidden');
+                    navEl.className = 'flex flex-col items-center text-shiba-orange transition px-2';
+                } else {
+                    mainEl.classList.add('hidden');
+                    navEl.className = 'flex flex-col items-center text-shiba-brownLight hover:text-shiba-brown transition px-2';
+                }
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (tabName === 'tax') {
+                calculateAndRenderTax();
+            }
+        };
+
+        // --- 8. การจัดการ Modal และฟอร์ม ---
+        window.openEntryModal = function(fromUpload = false) {
+            const modal = document.getElementById('entry-modal');
+            modal.classList.remove('hidden');
+
+            if (!fromUpload) {
+                document.getElementById('transaction-form').reset();
+                currentSlipBase64 = null;
+                pendingSlipAutoScan = false;
+                document.getElementById('slip-preview-container').classList.add('hidden');
+                document.getElementById('ai-scanning-box').classList.add('hidden');
+                document.getElementById('upload-in-modal-btn').classList.remove('hidden');
+                document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+                updateCategoryOptions();
+            }
+            lucide.createIcons();
+        };
+
+        window.closeEntryModal = function() {
+            document.getElementById('entry-modal').classList.add('hidden');
+        };
+
+        window.updateCategoryOptions = function() {
+            const type = document.querySelector('input[name="tx-type"]:checked').value;
+            const select = document.getElementById('tx-category');
+            const list = CATEGORIES[type];
+            select.innerHTML = list.map(c => `<option value="${c.id}">${c.icon} ${c.id}</option>`).join('');
+
+            const flagLabel = document.getElementById('tax-flag-label');
+            const flagDesc = document.getElementById('tax-flag-desc');
+            const flagCheckbox = document.getElementById('tx-tax-flag');
+            if (type === 'income') {
+                flagLabel.textContent = '💼 รายได้ที่ต้องนำมาคำนวณภาษี (เงินเดือน/โบนัส/ฟรีแลนซ์)';
+                flagDesc.textContent = 'รวมยอดนี้เข้าฐานคำนวณภาษีเงินได้ประจำปีอัตโนมัติ';
+                flagCheckbox.checked = true;
+            } else {
+                flagLabel.textContent = '🛡️ ใช้ลดหย่อนภาษีได้ (Easy E-Receipt / บริจาค / ประกัน)';
+                flagDesc.textContent = 'นำไปหักลดหย่อนภาษีประจำปีอัตโนมัติ';
+                flagCheckbox.checked = false;
+            }
+        };
+
+        window.saveTransaction = async function(event) {
+            event.preventDefault();
+            const btn = document.getElementById('save-tx-btn');
+            btn.disabled = true;
+            btn.innerHTML = `<span class="animate-spin">⏳</span> <span>กำลังบันทึกลง IndexedDB...</span>`;
+
+            try {
+                const type = document.querySelector('input[name="tx-type"]:checked').value;
+                const amount = parseFloat(document.getElementById('tx-amount').value);
+                const category = document.getElementById('tx-category').value;
+                const title = document.getElementById('tx-title').value.trim();
+                const date = normalizeSlipDate(document.getElementById('tx-date').value);
+                const isTaxRelevant = document.getElementById('tx-tax-flag').checked;
+
+                const newTx = {
+                    id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                    type,
+                    amount,
+                    category,
+                    title,
+                    date,
+                    isTaxRelevant,
+                    slipImage: currentSlipBase64 || null,
+                    createdAt: Date.now()
+                };
+
+                await persistNewTransaction(newTx);
+                closeEntryModal();
+                showToast(type === 'income' ? 'เย้! บันทึกรายรับลงเครื่องเรียบร้อยโฮ่ง 💰' : 'จดรายจ่ายและรูปสลิปเรียบร้อยแล้วโฮ่ง 🐾');
+            } catch (err) {
+                console.error(err);
+                showToast('เกิดข้อผิดพลาด ลองใหม่อีกครั้งนะโฮ่ง');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<span>🐾</span><span>บันทึกรายการเลยโฮ่ง!</span>`;
+            }
+        };
+
+        // --- 9. การดูรูปสลิป / ลบรายการ / ตั้งเป้าหมาย ---
+        window.viewSlipImage = function(txId) {
+            const tx = transactions.find(t => t.id === txId);
+            if (!tx || !tx.slipImage) return;
+            document.getElementById('viewer-tx-title').textContent = tx.title;
+            document.getElementById('viewer-tx-meta').textContent = `${tx.category} • ฿${formatNumber(tx.amount)} • ${formatDateThai(tx.date)}`;
+            document.getElementById('viewer-slip-img').src = tx.slipImage;
+            document.getElementById('viewer-download-link').href = tx.slipImage;
+            document.getElementById('viewer-download-link').download = `slip-${tx.date}-${tx.id.slice(-4)}.jpg`;
+            document.getElementById('slip-viewer-modal').classList.remove('hidden');
+        };
+
+        window.closeSlipViewer = function() {
+            document.getElementById('slip-viewer-modal').classList.add('hidden');
+        };
+
+        window.promptDelete = function(txId) {
+            itemToDeleteId = txId;
+            document.getElementById('delete-modal').classList.remove('hidden');
+        };
+
+        window.closeDeleteModal = function() {
+            itemToDeleteId = null;
+            document.getElementById('delete-modal').classList.add('hidden');
+        };
+
+        window.confirmDeleteTransaction = async function() {
+            if (!itemToDeleteId) return;
+            try {
+                await idbDeleteTransaction(itemToDeleteId);
+                transactions = transactions.filter(t => t.id !== itemToDeleteId);
+                closeDeleteModal();
+                renderApp();
+                showToast('ลบรายการเรียบร้อยแล้วโฮ่ง');
+            } catch (e) {
+                showToast('ไม่สามารถลบรายการได้');
+            }
+        };
+
+        window.openGoalModal = function() {
+            document.getElementById('goal-input').value = savingsGoal;
+            document.getElementById('goal-modal').classList.remove('hidden');
+        };
+
+        window.closeGoalModal = function() {
+            document.getElementById('goal-modal').classList.add('hidden');
+        };
+
+        window.saveGoal = async function() {
+            const val = parseFloat(document.getElementById('goal-input').value);
+            if (!val || val <= 0) {
+                showToast('กรุณาระบุเป้าหมายมากกว่า 0 บาทนะโฮ่ง');
+                return;
+            }
+            savingsGoal = val;
+            await idbSetSetting('savingsGoal', savingsGoal);
+            closeGoalModal();
+            renderApp();
+            showToast('อัปเดตเป้าหมายการออมแล้วโฮ่ง! 🎯');
+        };
+
+        // --- 10. ระบบสำรองข้อมูล JSON & ตรวจสอบพื้นที่ IndexedDB ---
+        window.openBackupModal = async function() {
+            document.getElementById('backup-modal').classList.remove('hidden');
+            const statsEl = document.getElementById('idb-stats-text');
+            const persistBadge = document.getElementById('idb-persist-badge');
+            const slipCount = transactions.filter(t => Boolean(t.slipImage)).length;
+
+            let quotaInfo = '';
+            if (navigator.storage && navigator.storage.estimate) {
+                try {
+                    const est = await navigator.storage.estimate();
+                    const usedMB = ((est.usage || 0) / (1024 * 1024)).toFixed(2);
+                    const quotaMB = est.quota ? Math.round(est.quota / (1024 * 1024)) : null;
+                    quotaInfo = quotaMB
+                        ? ` • ใช้พื้นที่ ${usedMB} MB จากโควตา ~${quotaMB.toLocaleString()} MB`
+                        : ` • ใช้พื้นที่ ${usedMB} MB`;
+                } catch (e) {}
+            }
+            if (navigator.storage && navigator.storage.persisted) {
+                const isPersisted = await navigator.storage.persisted().catch(() => false);
+                persistBadge.textContent = isPersisted ? 'ล็อกถาวรแล้ว' : 'Offline-First';
+            }
+
+            statsEl.textContent = `บันทึกแล้ว ${transactions.length} รายการ (แนบรูปสลิป ${slipCount} รูป)${quotaInfo}`;
+            lucide.createIcons();
+        };
+
+        window.closeBackupModal = function() {
+            document.getElementById('backup-modal').classList.add('hidden');
+        };
+
+        window.exportBackupJSON = function() {
+            // ไม่รวม Gemini API Key ลงในไฟล์ Backup เพื่อความปลอดภัยสูงสุด
+            const backupPayload = {
+                app: 'ShibaWallet',
+                version: '2.0-indexeddb-pwa',
+                exportedAt: new Date().toISOString(),
+                savingsGoal,
+                taxSettings,
+                transactions
+            };
+            const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `shiba-wallet-backup-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('ดาวน์โหลดไฟล์สำรองข้อมูลเรียบร้อยโฮ่ง! 💾');
+        };
+
+        window.importBackupJSON = async function(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            event.target.value = '';
+
+            try {
+                const text = await file.text();
+                const data = JSON.parse(text);
+                const importedTxs = Array.isArray(data) ? data : data.transactions;
+                if (!Array.isArray(importedTxs)) {
+                    throw new Error('ไฟล์ไม่ถูกต้อง');
+                }
+
+                await idbBulkPutTransactions(importedTxs);
+                if (data.savingsGoal && !isNaN(parseFloat(data.savingsGoal))) {
+                    savingsGoal = parseFloat(data.savingsGoal);
+                    await idbSetSetting('savingsGoal', savingsGoal);
+                }
+                if (data.taxSettings && typeof data.taxSettings === 'object') {
+                    taxSettings = { ...taxSettings, ...data.taxSettings };
+                    await idbSetSetting('taxSettings', taxSettings);
+                    applyTaxSettingsToInputs();
+                }
+
+                transactions = await idbGetAllTransactions();
+                closeBackupModal();
+                renderApp();
+                showToast(`กู้คืนข้อมูลสำเร็จ! รวมทั้งหมด ${transactions.length} รายการโฮ่ง 🎉`);
+            } catch (e) {
+                console.error(e);
+                showToast('ไฟล์สำรองข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้งนะโฮ่ง');
+            }
+        };
+
+        // --- 11. ระบบ Toast แจ้งเตือน ---
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'bg-shiba-brown text-white text-xs font-medium px-4 py-2.5 rounded-2xl shadow-soft border border-white/15 flex items-center gap-2 modal-pop pointer-events-auto';
+            toast.innerHTML = `<span>🐾</span><span>${escapeHTML(message)}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, 3000);
+        }
+
+        // --- 12. ระบบ PWA (Service Worker & Add to Home Screen) ---
+        function isRunningStandalone() {
+            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        }
+
+        function initPWA() {
+            // ลงทะเบียน Service Worker เมื่อเปิดผ่าน HTTP / HTTPS / localhost
+            if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+                navigator.serviceWorker.register('./service-worker.js')
+                    .then((reg) => {
+                        console.log('Shiba Wallet Service Worker registered:', reg.scope);
+                    })
+                    .catch((err) => {
+                        console.warn('Service Worker registration skipped:', err);
+                    });
+            }
+
+            // ดักเหตุการณ์ติดตั้งแอปบน Android / Chrome / Edge
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+                if (!isRunningStandalone() && !localStorage.getItem('shiba_pwa_banner_dismissed')) {
+                    document.getElementById('pwa-install-banner').classList.remove('hidden');
+                }
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                document.getElementById('pwa-install-banner').classList.add('hidden');
+                showToast('ติดตั้งแอป Shiba Wallet บนหน้าจอโฮมสำเร็จแล้วโฮ่ง! 🎉');
+            });
+
+            // บนมือถือ iOS Safari ที่ไม่มี beforeinstallprompt ให้แสดงแบนเนอร์แนะนำ Add to Home Screen
+            const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+            if (isIOS && !isRunningStandalone() && !localStorage.getItem('shiba_pwa_banner_dismissed')) {
+                document.getElementById('pwa-install-banner').classList.remove('hidden');
+            }
+        }
+
+        window.triggerPwaInstall = async function(forceGuideIfNoPrompt = true) {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                const { outcome } = await deferredInstallPrompt.userChoice;
+                if (outcome === 'accepted') {
+                    deferredInstallPrompt = null;
+                    document.getElementById('pwa-install-banner').classList.add('hidden');
+                }
+            } else if (forceGuideIfNoPrompt) {
+                document.getElementById('pwa-modal').classList.remove('hidden');
+            }
+        };
+
+        window.dismissPwaBanner = function() {
+            localStorage.setItem('shiba_pwa_banner_dismissed', '1');
+            document.getElementById('pwa-install-banner').classList.add('hidden');
+        };
+
+        window.closePwaModal = function() {
+            document.getElementById('pwa-modal').classList.add('hidden');
+        };
+
+        // --- 13. ระบบคำนวณภาษีเงินได้บุคคลธรรมดาแบบขั้นบันได (ภ.ง.ด. 90/91) ---
+        function applyTaxSettingsToInputs() {
+            setTaxIncomeMode(taxSettings.incomeMode, false);
+            document.getElementById('tax-manual-income-input').value = taxSettings.manualAnnualIncome || '';
+            document.getElementById('tax-withholding-input').value = taxSettings.withholdingTax || '';
+            document.getElementById('ded-ssf-social').value = taxSettings.socialSecurity ?? 9000;
+            document.getElementById('ded-parents').value = taxSettings.parents || 0;
+            document.getElementById('ded-children').value = taxSettings.children || 0;
+            document.getElementById('ded-home-loan').value = taxSettings.homeLoanInterest || '';
+            document.getElementById('ded-insurance').value = taxSettings.insurance || '';
+            document.getElementById('ded-thaiesg').value = taxSettings.thaiEsg || '';
+            document.getElementById('ded-rmf-pvd').value = taxSettings.rmfPvd || '';
+            document.getElementById('ded-easy-ereceipt').value = taxSettings.easyEReceipt || '';
+            document.getElementById('ded-donate-1x').value = taxSettings.donate1x || '';
+            document.getElementById('ded-donate-2x').value = taxSettings.donate2x || '';
+        }
+
+        window.setTaxIncomeMode = function(mode, shouldSave = true) {
+            taxSettings.incomeMode = mode;
+            const autoBtn = document.getElementById('income-mode-auto');
+            const manualBtn = document.getElementById('income-mode-manual');
+            const autoBox = document.getElementById('tax-auto-income-box');
+            const manualBox = document.getElementById('tax-manual-income-box');
+
+            if (mode === 'auto') {
+                autoBtn.className = 'px-2 py-1 rounded-lg bg-shiba-orange text-white transition';
+                manualBtn.className = 'px-2 py-1 rounded-lg text-shiba-brownLight transition';
+                autoBox.classList.remove('hidden');
+                manualBox.classList.add('hidden');
+            } else {
+                manualBtn.className = 'px-2 py-1 rounded-lg bg-shiba-orange text-white transition';
+                autoBtn.className = 'px-2 py-1 rounded-lg text-shiba-brownLight transition';
+                manualBox.classList.remove('hidden');
+                autoBox.classList.add('hidden');
+            }
+
+            if (shouldSave) {
+                saveTaxSettings();
+                calculateAndRenderTax();
+            }
+        };
+
+        window.onTaxInputChange = function() {
+            taxSettings.manualAnnualIncome = Math.max(0, parseFloat(document.getElementById('tax-manual-income-input').value) || 0);
+            taxSettings.withholdingTax = Math.max(0, parseFloat(document.getElementById('tax-withholding-input').value) || 0);
+            taxSettings.socialSecurity = Math.min(9000, Math.max(0, parseFloat(document.getElementById('ded-ssf-social').value) || 0));
+            taxSettings.parents = parseFloat(document.getElementById('ded-parents').value) || 0;
+            taxSettings.children = parseFloat(document.getElementById('ded-children').value) || 0;
+            taxSettings.homeLoanInterest = Math.min(100000, Math.max(0, parseFloat(document.getElementById('ded-home-loan').value) || 0));
+            taxSettings.insurance = Math.min(100000, Math.max(0, parseFloat(document.getElementById('ded-insurance').value) || 0));
+            taxSettings.thaiEsg = Math.min(300000, Math.max(0, parseFloat(document.getElementById('ded-thaiesg').value) || 0));
+            taxSettings.rmfPvd = Math.min(500000, Math.max(0, parseFloat(document.getElementById('ded-rmf-pvd').value) || 0));
+            taxSettings.easyEReceipt = Math.min(50000, Math.max(0, parseFloat(document.getElementById('ded-easy-ereceipt').value) || 0));
+            taxSettings.donate1x = Math.max(0, parseFloat(document.getElementById('ded-donate-1x').value) || 0);
+            taxSettings.donate2x = Math.max(0, parseFloat(document.getElementById('ded-donate-2x').value) || 0);
+
+            saveTaxSettings();
+            calculateAndRenderTax();
+        };
+
+        async function saveTaxSettings() {
+            try {
+                await idbSetSetting('taxSettings', taxSettings);
+            } catch (e) {
+                console.debug('Save tax settings warning:', e);
+            }
+        }
+
+        function calculateAndRenderTax() {
+            const syncedTaxableIncome = transactions
+                .filter(t => t.type === 'income' && (t.isTaxRelevant !== false))
+                .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+
+            document.getElementById('tax-synced-income-val').textContent = `฿${formatNumber(syncedTaxableIncome)}`;
+
+            const grossIncome = taxSettings.incomeMode === 'auto'
+                ? syncedTaxableIncome
+                : taxSettings.manualAnnualIncome;
+
+            const expenseDeduction = Math.min(100000, grossIncome * 0.5);
+            document.getElementById('tax-expense-deduction-val').textContent = `-฿${formatNumber(expenseDeduction)}`;
+
+            const slipDeductions = transactions
+                .filter(t => t.type === 'expense' && t.isTaxRelevant === true)
+                .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+            document.getElementById('ded-from-slips-val').textContent = `+฿${formatNumber(slipDeductions)}`;
+
+            const baseDeductions =
+                60000 +
+                taxSettings.socialSecurity +
+                taxSettings.parents +
+                taxSettings.children +
+                taxSettings.homeLoanInterest +
+                taxSettings.insurance +
+                taxSettings.thaiEsg +
+                taxSettings.rmfPvd +
+                taxSettings.easyEReceipt +
+                slipDeductions;
+
+            const incomeBeforeDonation = Math.max(0, grossIncome - expenseDeduction - baseDeductions);
+
+            const maxDonate2x = incomeBeforeDonation * 0.10;
+            const actualDonate2x = Math.min(maxDonate2x, taxSettings.donate2x * 2);
+            const afterDonate2x = Math.max(0, incomeBeforeDonation - actualDonate2x);
+
+            const maxDonate1x = afterDonate2x * 0.10;
+            const actualDonate1x = Math.min(maxDonate1x, taxSettings.donate1x);
+
+            const totalDeductions = baseDeductions + actualDonate2x + actualDonate1x;
+            document.getElementById('total-deductions-badge').textContent = `รวม ฿${formatNumber(totalDeductions)}`;
+
+            const netTaxableIncome = Math.max(0, grossIncome - expenseDeduction - totalDeductions);
+
+            let totalCalculatedTax = 0;
+            let highestBracket = TAX_BRACKETS[0];
+
+            const bracketDetails = TAX_BRACKETS.map((bracket, index) => {
+                let taxableInStep = 0;
+                let taxInStep = 0;
+                let isCurrentTier = false;
+
+                if (netTaxableIncome > bracket.min) {
+                    const upperBound = bracket.max === Infinity ? netTaxableIncome : Math.min(netTaxableIncome, bracket.max);
+                    taxableInStep = Math.max(0, upperBound - bracket.min);
+                    taxInStep = taxableInStep * bracket.rate;
+                    totalCalculatedTax += taxInStep;
+                    highestBracket = bracket;
+
+                    if (netTaxableIncome <= bracket.max || bracket.max === Infinity) {
+                        isCurrentTier = true;
+                    }
+                } else if (index === 0 && netTaxableIncome === 0) {
+                    isCurrentTier = true;
+                }
+
+                return { ...bracket, taxableInStep, taxInStep, isCurrentTier };
+            });
+
+            const withholding = taxSettings.withholdingTax || 0;
+            const netPayableOrRefund = totalCalculatedTax - withholding;
+            const effectiveRate = grossIncome > 0 ? ((totalCalculatedTax / grossIncome) * 100).toFixed(1) : '0.0';
+
+            document.getElementById('summary-net-income').textContent = `฿${formatNumber(netTaxableIncome)}`;
+            document.getElementById('summary-gross-tax').textContent = `฿${formatNumber(totalCalculatedTax)}`;
+            document.getElementById('summary-withholding').textContent = `฿${formatNumber(withholding)}`;
+            document.getElementById('tax-current-tier-badge').textContent = `ฐานสูงสุด ${highestBracket.rateText}`;
+            document.getElementById('tax-effective-rate').textContent = `อัตราภาษีแท้จริง ${effectiveRate}%`;
+
+            const netLabelEl = document.getElementById('net-tax-label');
+            const netAmountEl = document.getElementById('net-tax-amount');
+
+            if (netPayableOrRefund > 0) {
+                netLabelEl.textContent = '💸 ภาษีสุทธิที่ต้องชำระเพิ่มให้สรรพากร';
+                netLabelEl.className = 'text-xs text-amber-300 font-semibold';
+                netAmountEl.textContent = formatNumber(netPayableOrRefund);
+                netAmountEl.className = 'text-3xl font-bold tracking-tight text-white';
+            } else if (netPayableOrRefund < 0) {
+                netLabelEl.textContent = '🎉 เย้! คุณมีสิทธิ์ขอคืนภาษีจากสรรพากรได้';
+                netLabelEl.className = 'text-xs text-shiba-mint font-semibold';
+                netAmountEl.textContent = formatNumber(Math.abs(netPayableOrRefund));
+                netAmountEl.className = 'text-3xl font-bold tracking-tight text-shiba-mint';
+            } else {
+                netLabelEl.textContent = '✨ ไม่ต้องเสียภาษีเพิ่มเติม (ยกเว้นภาษี / หักครบแล้ว)';
+                netLabelEl.className = 'text-xs text-shiba-orangeLight';
+                netAmountEl.textContent = '0.00';
+                netAmountEl.className = 'text-3xl font-bold tracking-tight text-white';
+            }
+
+            document.getElementById('home-tax-bracket-badge').textContent = `ฐาน ${highestBracket.rateText}`;
+            document.getElementById('home-tax-summary-text').innerHTML = netPayableOrRefund < 0
+                ? `มีสิทธิ์ได้เงินคืนภาษี: <span class="font-bold text-shiba-mint">฿${formatNumber(Math.abs(netPayableOrRefund))}</span>`
+                : `ประมาณการภาษีที่ต้องชำระ: <span class="font-bold text-shiba-brown">฿${formatNumber(Math.max(0, netPayableOrRefund))}</span>`;
+
+            updateShibaTaxAdvisor(netTaxableIncome, highestBracket);
+
+            const bracketsContainer = document.getElementById('tax-brackets-container');
+            bracketsContainer.innerHTML = bracketDetails.map(b => {
+                const isActive = b.taxableInStep > 0 || b.isCurrentTier;
+                return `
+                    <div class="p-2.5 rounded-2xl border transition ${b.isCurrentTier ? 'bg-shiba-orangeLight/60 border-shiba-orange shadow-sm' : isActive ? 'bg-shiba-cream/60 border-shiba-sand' : 'bg-gray-50/60 border-gray-100 opacity-65'}">
+                        <div class="flex items-center justify-between text-xs">
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold px-2 py-0.5 rounded-lg ${b.isCurrentTier ? 'bg-shiba-orange text-white' : 'bg-shiba-sand text-shiba-brown'}">
+                                    ${b.rateText}
+                                </span>
+                                <span class="font-medium text-shiba-brown">${b.label}</span>
+                            </div>
+                            <span class="font-bold ${b.taxInStep > 0 ? 'text-shiba-coral' : 'text-shiba-brownLight'}">
+                                ฿${formatNumber(b.taxInStep)}
+                            </span>
+                        </div>
+                        ${b.taxableInStep > 0 ? `
+                            <div class="mt-1.5 flex items-center justify-between text-[10px] text-shiba-brownLight">
+                                <span>เงินได้ในขั้นนี้: ฿${formatNumber(b.taxableInStep)}</span>
+                                ${b.isCurrentTier ? '<span class="font-bold text-shiba-orangeDark">👈 ขั้นบันไดปัจจุบันของคุณ</span>' : ''}
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateShibaTaxAdvisor(netIncome, highestBracket) {
+            const mascotEl = document.getElementById('shiba-tax-mascot');
+            const adviceEl = document.getElementById('shiba-tax-advice');
+            mascotEl.innerHTML = getShibaSVG('tax');
+
+            if (netIncome <= 150000) {
+                adviceEl.innerHTML = `เย้! เงินได้สุทธิของคุณอยู่ที่ <b>฿${formatNumber(netIncome)}</b> ไม่เกิน 150,000 บาท <b>ได้รับการยกเว้นภาษี 0%</b> ไม่ต้องเสียภาษีเลยโฮ่ง! 🎉`;
+            } else {
+                const excessInTopBracket = netIncome - highestBracket.min;
+                const potentialSave = excessInTopBracket * highestBracket.rate;
+                adviceEl.innerHTML = `ตอนนี้คุณอยู่ฐานภาษี <b>${highestBracket.rateText}</b> หากซื้อลดหย่อนเพิ่มอีก <b>฿${formatNumber(excessInTopBracket)}</b> (เช่น ThaiESG/RMF) จะลดฐานภาษีลง 1 ขั้น และประหยัดภาษีได้ทันที <b>฿${formatNumber(potentialSave)}</b> โฮ่ง! 💡`;
+            }
+        }
+
+        // --- 14. เริ่มทำงานเมื่อโหลดหน้าเว็บ ---
+        window.addEventListener('online', updateSyncStatusBadge);
+        window.addEventListener('offline', updateSyncStatusBadge);
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+            updateCategoryOptions();
+            document.getElementById('shiba-mascot-container').innerHTML = getShibaSVG('normal');
+            document.getElementById('shiba-tax-mascot').innerHTML = getShibaSVG('tax');
+
+            // รองรับ PWA App Shortcuts (?tab=transactions หรือ ?tab=tax)
+            const params = new URLSearchParams(window.location.search);
+            const initialTab = params.get('tab');
+            if (initialTab && ['home', 'transactions', 'tax'].includes(initialTab)) {
+                switchTab(initialTab);
+            }
+
+            initPWA();
+            await initStorage();
+            await refreshApiKeyStatusUI();
+        });
+    </script>
+</body>
+</html>
